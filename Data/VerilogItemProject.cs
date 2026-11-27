@@ -24,10 +24,33 @@ namespace SystemVerilogCore.Data
     /// walks has the same shape in both hosts.
     /// </para>
     /// </summary>
-    public class VerilogItemProject : VerilogItem
+    public class VerilogItemProject : VerilogItem,
+        // The parser's view of a project: its item tree, its settings, the
+        // project registry and the host hooks. Implementing them here is what
+        // lets a host without the editor hand the parser a project at all.
+        Projects.IVerilogProject,
+        Projects.IVerilogItemTree
     {
         private readonly Dictionary<string, VerilogItem> itemsByRelativePath =
             new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Resolves another loaded project by name (for <c>// @project</c>), or
+        /// null. The host supplies this; a host with a single project can leave
+        /// it null.
+        /// </summary>
+        public Func<string, Projects.IVerilogProject?>? ProjectResolver { get; set; }
+
+        /// <summary>
+        /// Where the parser's informational log lines go, or null to drop them.
+        /// </summary>
+        public Parsing.IVerilogDiagnosticLog? Log { get; set; }
+
+        /// <summary>
+        /// Creates the include instances the parser records for
+        /// <c>include</c> directives, or null when this host makes none.
+        /// </summary>
+        public Documents.IVerilogIncludeFileFactory? IncludeFileFactory { get; set; }
 
         /// <summary>
         /// Absolute root directory, or an empty string when unknown. Relative
@@ -81,6 +104,61 @@ namespace SystemVerilogCore.Data
 
         private static string Normalize(string relativePath) =>
             relativePath.Replace('\\', '/').Trim('/');
+
+        // ---- Projects.IVerilogProject ------------------------------------
+        // The parser-facing view. `Items` collides with VerilogItem.Items (the
+        // child list), so it is an explicit implementation: the parser asks for
+        // the tree ROOT, which is this project itself.
+
+        string Projects.IVerilogProject.Name => Name;
+
+        Projects.IVerilogItemTree Projects.IVerilogProject.Items => this;
+
+        Projects.IVerilogProjectSettings? Projects.IVerilogProject.Settings => Settings;
+
+        Projects.IVerilogProject? Projects.IVerilogProject.ResolveProject(string name) =>
+            ProjectResolver?.Invoke(name);
+
+        Parsing.IVerilogDiagnosticLog? Projects.IVerilogProject.Log => Log;
+
+        Documents.IVerilogIncludeFileFactory? Projects.IVerilogProject.IncludeFileFactory =>
+            IncludeFileFactory;
+
+        // ---- Projects.IVerilogItemTree -----------------------------------
+        // The two questions the parser asks the tree: "the item at this relative
+        // path" (same-folder include) and "a file with this name" (fallback when
+        // the include path has a directory prefix).
+
+        Projects.IVerilogItem? Projects.IVerilogItemTree.FindByRelativePath(string relativePath) =>
+            FindByRelativePath(relativePath);
+
+        Projects.IVerilogItem? Projects.IVerilogItemTree.FindByName(string fileName)
+        {
+            if (string.IsNullOrEmpty(fileName)) return null;
+
+            foreach (VerilogItem item in Items)
+            {
+                Projects.IVerilogItem? found = FindByName(item, fileName);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        private static Projects.IVerilogItem? FindByName(VerilogItem item, string fileName)
+        {
+            if (item is VerilogItemFile
+                && string.Equals(item.Name, fileName, StringComparison.OrdinalIgnoreCase))
+            {
+                return item;
+            }
+
+            foreach (VerilogItem child in item.Items)
+            {
+                Projects.IVerilogItem? found = FindByName(child, fileName);
+                if (found != null) return found;
+            }
+            return null;
+        }
     }
 
     /// <summary>

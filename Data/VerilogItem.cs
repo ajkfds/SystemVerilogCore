@@ -35,9 +35,21 @@ namespace SystemVerilogCore.Data
     /// file-system probing. Those belong to the host that owns the buffer.
     /// </para>
     /// </summary>
-    public class VerilogItem : IDisposable
+    public class VerilogItem : IDisposable,
+        // The parser's view of a tree item: its name, its relative path and its
+        // children. Implementing it here is what lets the parser walk this tree
+        // without naming the editor's Item.
+        Projects.IVerilogItem
     {
         private WeakReference<VerilogItem>? parent;
+
+        // ---- Projects.IVerilogItem ---------------------------------------
+        // Additive only: the parser declares Name / RelativePath / Items, and
+        // this type already has them under the same names, so the contract is
+        // satisfied by the members below. `Items` is the child list (the parser
+        // reads it as the read-only view, IVerilogItemList is the write side).
+
+        Projects.IVerilogItemList? Projects.IVerilogItem.Items => Items;
 
         /// <summary>Unique id of this item (host-defined).</summary>
         public virtual string ID { get; init; } = string.Empty;
