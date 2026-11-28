@@ -443,117 +443,69 @@ namespace SystemVerilogCore.Verilog.Items
                         && !word.Prototype && !word.IsPartialParse && word.Active
                         && word.CompletionContext == null)
                     {
-                        // The instance is a host item (the editor's
-                        // VerilogModuleInstance), so the host builds it. Asking
-                        // through the settings contract is what lets this parse
-                        // site stop naming the editor assembly; a host without an
-                        // item tree returns null and nothing is recorded.
-                        SystemVerilogCore.Projects.IVerilogInstanceSource? instance =
-                            (SystemVerilogCore.Projects.IVerilogInstanceSource?)null;
-                        var baseParser = instance?.CreateVerilogDocumentParser(
-                            SystemVerilogCore.Parsing.VerilogParseMode.SingleHierParse,
-                            word.CancellationToken);
-                        if (instance != null && baseParser != null)
-                        {
-                            await baseParser.ParseAsync();
-                            if (baseParser.ParsedDocument != null)
-                            {
-                                // Record the on-demand parsed instance in the
-                                // project's item tree so the editor shows it.
-                                // Through the contract: the parser does not name
-                                // the editor's ItemList.
-                                word.RootParsedDocument.File?.ChildItems?.AddOrUpdate(instance.Name, instance);
-                                await instance.AcceptVerilogParsedDocumentAsync(baseParser);
-                            }
-                        }
-                        else
-                        {
-                            // No item to build (a host without an item tree), but
-                            // the instance STILL has to be parsed: the lookup below
-                            // only reads an already-parsed result, so skipping the
-                            // parse leaves effectiveModule null and the port list /
-                            // generate branches of this instance resolve through the
-                            // declared defaults instead of the overrides.
-                            //
-                            // Parsing and "showing the node" are separate concerns:
-                            // the parse is the parser's own job (it drives the same
-                            // engine the hosts use), while recording an item-tree
-                            // node is the host's. Only the recording is optional.
-                            // The parse is recorded on the file the CALLER parses
-                            // with (word.RootParsedDocument.File), not on baseFile:
-                            // baseFile is only the declaration lookup result, and a
-                            // host that registered itself there is not the same
-                            // object the reader queries. Using the caller's own file
-                            // keeps the instance cache entry where every reader -
-                            // GetInstancedBuildingBlock below, the hierarchy, the
-                            // click path - looks it up.
-                            // Recorded on the DECLARING file (baseFile) because
-                            // that is the file whose instance cache every reader
-                            // queries (GetInstancedBuildingBlock resolves the name
-                            // to baseFile and asks it for the key). The text is the
-                            // declaring file's own, which is what an instance parse
-                            // of that module means.
-                            // The TEXT must come from the host's own buffer for the
-                            // declaring file: a host that never opened it has no
-                            // buffer on the plugin file, and an empty text would
-                            // parse nothing (the include inside the module body then
-                            // stayed unresolved). Ask the host for the file it knows
-                            // and fall back to baseFile's buffer when it has one.
-                            string instanceText =
-                                (word.RootParsedDocument.Project?.Items
-                                    ?.FindByRelativePath(baseFile.FileRelativePath)
-                                    as SystemVerilogCore.Documents.IVerilogSourceFile)
-                                ?.VerilogTextDocument?.CreateString()
-                                ?? baseFile.VerilogTextDocument?.CreateString()
-                                ?? string.Empty;
-                            SystemVerilogCore.Verilog.ParsedDocument? instanceParsed =
-                                await SystemVerilogCore.Parsing.ParseEngine.ParseInstanceAsync(
-                                    instanceText,
-                                    baseFile,
-                                    moduleInstantiation.SourceName,
-                                    moduleInstantiation.ParameterOverrides,
-                                    word.CancellationToken);
-                            // The item-tree registration the editor does above is a
-                            // host concern; this host records nothing there. But the
-                            // readers that walk the tree by NAME (the simulation
-                            // setup's instance lookup, the include resolution inside
-                            // the instance body) still need to find this instance, so
-                            // ask the host to expose it through the same contract.
-                            // Record the instance in the project's item tree.
-                            //
-                            // The tree is UI-free now, so the PARSER can do this
-                            // itself: no host hook, no editor item type. The node
-                            // carries the instantiation (hence the overrides) and
-                            // the parse result, which is what the readers - the
-                            // hierarchy, the click path, the simulation setup -
-                            // look up by name. Hosts only learn that the tree
-                            // changed and rebuild their own nodes.
-                            if (instanceParsed != null)
-                            {
-                                SystemVerilogCore.Data.VerilogInstanceItem instanceNode = new()
-                                {
-                                    ID = moduleInstantiation.Name,
-                                    Name = moduleInstantiation.Name,
-                                    RelativePath = baseFile.FileRelativePath,
-                                    InstantiatingItem = moduleInstantiation,
-                                    InstancedBuildingBlockName = moduleInstantiation.SourceName,
-                                    InstancedBuildingBlock = instanceParsed.Root?.BuildingBlocks
-                                        .TryGetValue(moduleInstantiation.SourceName, out BuildingBlock? block) == true
-                                        ? block
-                                        : null,
-                                    ParsedResult = instanceParsed,
-                                };
+                        // Parsing the instance is the parser's own job, and it has
+                        // to happen here: the lookup below
+                        // (GetInstancedBuildingBlock) only READS an already parsed
+                        // result, so skipping this leaves effectiveModule null and
+                        // the port list / generate branches of this instance resolve
+                        // through the declared defaults instead of the overrides
+                        // (the port connection checks are then skipped entirely).
+                        //
+                        // The text must come from the host's own buffer for the
+                        // declaring file: a host that never opened it has no buffer
+                        // on the plugin file, and an empty text would parse nothing
+                        // (an `include` inside the module body then stayed
+                        // unresolved).
+                        string instanceText =
+                            (word.RootParsedDocument.Project?.Items
+                                ?.FindByRelativePath(baseFile.FileRelativePath)
+                                as SystemVerilogCore.Documents.IVerilogSourceFile)
+                            ?.VerilogTextDocument?.CreateString()
+                            ?? baseFile.VerilogTextDocument?.CreateString()
+                            ?? string.Empty;
+                        SystemVerilogCore.Verilog.ParsedDocument? instanceParsed =
+                            await SystemVerilogCore.Parsing.ParseEngine.ParseInstanceAsync(
+                                instanceText,
+                                baseFile,
+                                moduleInstantiation.SourceName,
+                                moduleInstantiation.ParameterOverrides,
+                                word.CancellationToken);
 
-                                // Placed under the file that DECLARES the module
-                                // (its instances live there), then announced so
-                                // each host rebuilds its own view.
-                                word.RootParsedDocument.File?.ChildItems
-                                    ?.AddOrUpdate(moduleInstantiation.Name, instanceNode);
-                                (word.RootParsedDocument.File
-                                    as SystemVerilogCore.Documents.IVerilogPresentationNotifier)
-                                    ?.NotifyPresentationChanged();
-                            }
-                        }
+                        // Record the instance in the project's item tree, which is
+                        // UI-free now: the PARSER does this itself, with no host hook
+                        // and no editor item type. The node carries the
+                        // instantiation (hence the overrides) and the parse result,
+                        // which is what the readers - the hierarchy, the click path,
+                        // the simulation setup - look up by name. Hosts only learn
+                        // that the tree changed and rebuild their own view.
+                        //
+                        // Recorded even when the parse produced nothing: the node is
+                        // still what a name lookup has to find, and the expand path
+                        // re-parses an instance whose ParsedResult is null. Skipping
+                        // it made the instance invisible for a reason the tree could
+                        // not express.
+                        SystemVerilogCore.Data.VerilogInstanceItem instanceNode = new()
+                        {
+                            ID = moduleInstantiation.Name,
+                            Name = moduleInstantiation.Name,
+                            RelativePath = baseFile.FileRelativePath,
+                            InstantiatingItem = moduleInstantiation,
+                            InstancedBuildingBlockName = moduleInstantiation.SourceName,
+                            InstancedBuildingBlock = instanceParsed?.Root?.BuildingBlocks
+                                .TryGetValue(moduleInstantiation.SourceName, out BuildingBlock? block) == true
+                                ? block
+                                : null,
+                            ParsedResult = instanceParsed,
+                        };
+
+                        // Placed under the file that DECLARES the module (its
+                        // instances live there), then announced so each host
+                        // rebuilds its own view.
+                        word.RootParsedDocument.File?.ChildItems
+                            ?.AddOrUpdate(moduleInstantiation.Name, instanceNode);
+                        (word.RootParsedDocument.File
+                            as SystemVerilogCore.Documents.IVerilogPresentationNotifier)
+                            ?.NotifyPresentationChanged();
 
                         effectiveModule = sourceProjectProperty.GetInstancedBuildingBlock(moduleInstantiation) as Module;
                     }
