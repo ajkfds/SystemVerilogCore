@@ -36,9 +36,35 @@ namespace SystemVerilogCore.Data
     {
         private readonly VerilogItemProject project;
 
+        /// <summary>
+        /// Installed on every instance node the factory creates, so a walker can
+        /// ask the node to parse itself before listing its children.
+        ///
+        /// <para>
+        /// The host supplies this because only it knows how to run the parse
+        /// (which buffer, which engine). Keeping it here - rather than in a
+        /// second tree type - is what lets the host hold no tree of its own: the
+        /// node it hands out already knows how to become expandable.
+        /// </para>
+        /// </summary>
+        private readonly Action<VerilogItem>? parseIfNeeded;
+
         public VerilogItemFactory(VerilogItemProject project)
+            : this(project, null)
+        {
+        }
+
+        /// <param name="project">The project whose tree the nodes belong to.</param>
+        /// <param name="parseIfNeeded">
+        /// Called with an instance node before its children are listed, so the
+        /// host can parse that instance (with its parameter overrides) and fill
+        /// in <see cref="VerilogItem.ParsedResult"/>. Null when instances are
+        /// already parsed.
+        /// </param>
+        public VerilogItemFactory(VerilogItemProject project, Action<VerilogItem>? parseIfNeeded)
         {
             this.project = project ?? throw new ArgumentNullException(nameof(project));
+            this.parseIfNeeded = parseIfNeeded;
         }
 
         /// <summary>
@@ -87,7 +113,7 @@ namespace SystemVerilogCore.Data
         {
             if (block == null || string.IsNullOrEmpty(block.Name)) return null;
 
-            return new VerilogInstanceItem
+            return Adopt(parent, new VerilogInstanceItem
             {
                 ID = block.Name,
                 Name = block.Name,
@@ -95,8 +121,10 @@ namespace SystemVerilogCore.Data
                 Project = project,
                 InstancedBuildingBlockName = block.Name,
                 InstancedBuildingBlock = block,
+                // The block's own file parse is what lists this block's
+                // instantiations, so no on-demand parse is needed here.
                 ParsedResult = block.File?.VerilogParsedResult,
-            };
+            });
         }
 
         public IVerilogTreeNode? CreateImportedPackage(
@@ -105,14 +133,14 @@ namespace SystemVerilogCore.Data
             if (string.IsNullOrEmpty(packageName)) return null;
 
             string relativePath = ResolveRelativePath(packageName);
-            return new VerilogItem
+            return Adopt(parent, new VerilogItem
             {
                 ID = packageName,
                 Name = packageName,
                 RelativePath = relativePath,
                 Project = project,
                 ParsedResult = project.FindByRelativePath(relativePath)?.ParsedResult,
-            };
+            });
         }
 
         public IVerilogTreeNode? CreateHeader(
@@ -121,7 +149,7 @@ namespace SystemVerilogCore.Data
             if (include == null) return null;
 
             string relativePath = include.SourceFile?.FileRelativePath ?? include.IncludeId;
-            return new VerilogIncludeFile
+            return Adopt(parent, new VerilogIncludeFile
             {
                 ID = include.IncludeId,
                 Name = Path.GetFileName(relativePath),
@@ -130,7 +158,10 @@ namespace SystemVerilogCore.Data
                 SourceFile = include.SourceFile,
                 ParsedDocument = include.IncludeParsedDocument,
                 InstancedReference = include.InstancedReference,
-            };
+                // The include carries its own parse result, which is what the
+                // tree node's ParsedResult answers with.
+                ParsedResult = include.IncludeParsedDocument,
+            });
         }
 
         /// <summary>
@@ -149,6 +180,12 @@ namespace SystemVerilogCore.Data
                     : instantiation.Name);
 
             BuildingBlock? instanced = TryResolve(instantiation);
+
+            // An instance whose block does not resolve is not shown: the editor
+            // skips it too, so a node would otherwise advertise an expansion
+            // that produces nothing.
+            if (instanced == null) return null;
+
             string? instanceKey = InstanceKey(instantiation, instanced);
 
             // Reuse the existing node when its instance key matches (a different
@@ -161,7 +198,7 @@ namespace SystemVerilogCore.Data
                 return existing;
             }
 
-            return new VerilogInstanceItem
+            return Adopt(parent, new VerilogInstanceItem
             {
                 ID = name,
                 Name = name,
@@ -173,7 +210,33 @@ namespace SystemVerilogCore.Data
                 // Parsed on expansion, like the editor: parsing every instance up
                 // front would parse the whole design eagerly.
                 ParsedResult = null,
-            };
+            });
+        }
+
+        /// <summary>
+        /// Makes <paramref name="node"/> a child of <paramref name="parent"/> and
+        /// teaches it how to become expandable.
+        ///
+        /// <para>
+        /// The node is registered in the parent's <see cref="VerilogItem.Items"/>
+        /// straight away, so the tree the caller walks IS the project's tree - the
+        /// hierarchy listing, the click path and the simulation setup then read
+        /// one structure instead of three views of it. Registering here (rather
+        /// than only in <see cref="VerilogTreeUpdater"/>) keeps the builder's own
+        /// reuse lookup (<see cref="FindChild"/>, which reads
+        /// <c>parent.Items</c>) working on the very first pass.
+        /// </para>
+        /// </summary>
+        private VerilogItem Adopt(IVerilogTreeNode parent, VerilogItem node)
+        {
+            if (parseIfNeeded != null) node.ParseIfNeeded = parseIfNeeded;
+
+            if (parent is VerilogItem parentItem)
+            {
+                node.Parent = parentItem;
+                parentItem.Items.AddOrUpdate(node.Name, node);
+            }
+            return node;
         }
 
         /// <summary>

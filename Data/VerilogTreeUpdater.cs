@@ -70,6 +70,13 @@ namespace SystemVerilogCore.Data
         {
             if (item == null || factory == null) return Array.Empty<IVerilogTreeNode>();
 
+            // An instance has to be parsed AS ITSELF (parameter overrides
+            // applied) before its children exist. The item carries that hook
+            // because only the host can run the parse; asking the item here keeps
+            // the knowledge out of the tree walker, so a host needs no second
+            // tree to hold it.
+            item.ParseIfNeeded?.Invoke(item);
+
             IReadOnlyList<IVerilogTreeNode> nodes = VerilogTreeBuilder.BuildChildren(
                 AsTreeNode(item), factory, buildingBlockName);
 

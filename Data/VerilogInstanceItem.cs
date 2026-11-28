@@ -42,6 +42,24 @@ namespace SystemVerilogCore.Data
         public IBuildingBlockInstantiation? InstantiatingItem { get; init; }
 
         /// <summary>
+        /// The parse result produced for this instance (with its parameter
+        /// overrides applied), or null until it has been parsed.
+        ///
+        /// <para>
+        /// Overrides <see cref="VerilogItem.ParsedResult"/>: an instance's result
+        /// is its own (the file parsed as this instance), not the file's plain
+        /// parse, so it is stored per node.
+        /// </para>
+        /// </summary>
+        public override Parsing.IParsedDocument? ParsedResult
+        {
+            get => instanceParsedResult ?? base.ParsedResult;
+            set => instanceParsedResult = value;
+        }
+
+        private Parsing.IParsedDocument? instanceParsedResult;
+
+        /// <summary>
         /// The name of the instantiated building block (the module / interface
         /// being instantiated), not the instance name.
         /// </summary>
@@ -52,12 +70,6 @@ namespace SystemVerilogCore.Data
         /// definition has not been parsed yet.
         /// </summary>
         public BuildingBlock? InstancedBuildingBlock { get; set; }
-
-        /// <summary>
-        /// The parse result produced for this instance (with its parameter
-        /// overrides applied), or null until it has been parsed.
-        /// </summary>
-        public IParsedDocument? ParsedResult { get; set; }
 
         /// <summary>
         /// The instantiation's parameter overrides, as a plain dictionary.

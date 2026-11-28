@@ -111,8 +111,15 @@ namespace SystemVerilogCore.Data
 
         /// <summary>
         /// This item's own parse result, or null when it has not been parsed.
+        ///
+        /// <para>
+        /// Virtual because a host may keep the result somewhere else: the
+        /// language server's file holds it in the buffer it parses into, and
+        /// answering from there keeps the tree and the buffer from disagreeing
+        /// about what was parsed.
+        /// </para>
         /// </summary>
-        public Parsing.IParsedDocument? ParsedResult { get; set; }
+        public virtual Parsing.IParsedDocument? ParsedResult { get; set; }
 
         /// <summary>True once the item has been removed from its parent.</summary>
         public virtual bool IsDeleted { get; private set; }
@@ -133,6 +140,29 @@ namespace SystemVerilogCore.Data
 
         /// <summary>Announces a change to the subscribers (see <see cref="PresentationChanged"/>).</summary>
         public void NotifyPresentationChanged() => PresentationChanged?.Invoke(this);
+
+        /// <summary>
+        /// Fills in this item's parse result if it is still missing, so its
+        /// children can be listed.
+        ///
+        /// <para>
+        /// <b>Why the item carries this.</b> An instance has to be parsed AS
+        /// ITSELF (with the parameter overrides written at the instantiation)
+        /// before its children exist: a <c>generate if</c> branch depends on the
+        /// override, so the instantiated file's plain parse cannot answer it.
+        /// Only the host knows how to run that parse (which buffer, which
+        /// engine), so it installs this hook when it creates the item. The tree
+        /// walkers (the updater, the hierarchy listing) then ask the ITEM to be
+        /// ready instead of holding a second tree with that knowledge in it.
+        /// </para>
+        ///
+        /// <para>
+        /// Null means "already available, or not obtainable here": a file is
+        /// parsed by its host before it is listed, and a leaf (a package, an
+        /// include) never needs one.
+        /// </para>
+        /// </summary>
+        public Action<VerilogItem>? ParseIfNeeded { get; set; }
 
         /// <summary>
         /// Removes this item from its parent and announces the change.
