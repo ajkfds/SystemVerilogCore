@@ -83,6 +83,23 @@ namespace SystemVerilogCore.Data
         /// <summary>This item's children.</summary>
         public virtual VerilogItemList Items { get; } = new();
 
+        /// <summary>
+        /// The instance-tree children the builder produced for this item.
+        ///
+        /// <para>
+        /// Separate from <see cref="Items"/> on purpose: <c>Items</c> is the item
+        /// tree the parser resolves paths in (files and folders), while this is
+        /// the instance hierarchy a host shows. Mixing them put instance nodes
+        /// into the include-resolution tree and broke it.
+        /// </para>
+        /// </summary>
+        public List<Tree.IVerilogTreeNode> TreeNodeChildren { get; } = new();
+
+        /// <summary>
+        /// This item's own parse result, or null when it has not been parsed.
+        /// </summary>
+        public Parsing.IParsedDocument? ParsedResult { get; set; }
+
         /// <summary>True once the item has been removed from its parent.</summary>
         public virtual bool IsDeleted { get; private set; }
 
