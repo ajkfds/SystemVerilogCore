@@ -112,36 +112,6 @@ namespace SystemVerilogCore.Data
         private static IVerilogTreeNode AsTreeNode(VerilogItem item)
             => item;
 
-        /// <summary>
-        /// The builder's view of a <see cref="VerilogItem"/>: its kind, its
-        /// instance key and its parse result, read from the item.
-        /// </summary>
-        private sealed class ItemNode : IVerilogTreeNode
-        {
-            private readonly VerilogItem item;
 
-            public ItemNode(VerilogItem item) => this.item = item;
-
-            public VerilogTreeNodeKind Kind => item is VerilogInstanceItem instance
-                ? (instance.InstancedBuildingBlock is Verilog.BuildingBlocks.Interface
-                    ? VerilogTreeNodeKind.InterfaceInstance
-                    : VerilogTreeNodeKind.ModuleInstance)
-                : VerilogTreeNodeKind.File;
-
-            public string Name => item.Name;
-
-            public string RelativePath => item.RelativePath;
-
-            public string? InstanceKey => (item as VerilogInstanceItem)?.InstanceKey;
-
-            public Parsing.IParsedDocument? ParsedResult => item switch
-            {
-                VerilogInstanceItem instance => instance.ParsedResult,
-                VerilogItemFile file => file.ParsedResult,
-                _ => null,
-            };
-
-            public IReadOnlyList<IVerilogTreeNode> Children => item.TreeNodeChildren;
-        }
     }
 }

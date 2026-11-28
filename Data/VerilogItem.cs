@@ -42,11 +42,10 @@ namespace SystemVerilogCore.Data
         Projects.IVerilogItem,
         // The hierarchy builder's view of a node.
         //
-        // `Children` is the INSTANCE hierarchy (TreeNodeChildren), not the item
-        // tree (Items): the builder must not see include-resolution entries as
-        // tree nodes. Declared explicitly so the two child lists cannot be
-        // confused - mixing them put instance nodes into the path tree and broke
-        // include resolution (measured: 22 tests).
+        // `Children` is `Items` - the SAME list the editor's Data.Item uses for
+        // both file/folder/include nodes and instance nodes. There is one tree,
+        // not two: the editor keeps its whole hierarchy in Item.Items, and this
+        // type mirrors that shape so the language server needs no second one.
         Tree.IVerilogTreeNode
     {
         private WeakReference<VerilogItem>? parent;
@@ -66,7 +65,8 @@ namespace SystemVerilogCore.Data
 
         Parsing.IParsedDocument? Tree.IVerilogTreeNode.ParsedResult => ParsedResult;
 
-        IReadOnlyList<Tree.IVerilogTreeNode> Tree.IVerilogTreeNode.Children => TreeNodeChildren;
+        IReadOnlyList<Tree.IVerilogTreeNode> Tree.IVerilogTreeNode.Children =>
+            Items.GetSnapShot();
 
         // ---- Projects.IVerilogItem ---------------------------------------
         // Additive only: the parser declares Name / RelativePath / Items, and
@@ -108,17 +108,6 @@ namespace SystemVerilogCore.Data
         /// <summary>This item's children.</summary>
         public virtual VerilogItemList Items { get; } = new();
 
-        /// <summary>
-        /// The instance-tree children the builder produced for this item.
-        ///
-        /// <para>
-        /// Separate from <see cref="Items"/> on purpose: <c>Items</c> is the item
-        /// tree the parser resolves paths in (files and folders), while this is
-        /// the instance hierarchy a host shows. Mixing them put instance nodes
-        /// into the include-resolution tree and broke it.
-        /// </para>
-        /// </summary>
-        public List<Tree.IVerilogTreeNode> TreeNodeChildren { get; } = new();
 
         /// <summary>
         /// This item's own parse result, or null when it has not been parsed.
