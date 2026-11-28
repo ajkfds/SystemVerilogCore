@@ -449,7 +449,7 @@ namespace SystemVerilogCore.Verilog.Items
                         // site stop naming the editor assembly; a host without an
                         // item tree returns null and nothing is recorded.
                         SystemVerilogCore.Projects.IVerilogInstanceSource? instance =
-                            sourceProjectProperty.CreateInstanceItem(moduleInstantiation);
+                            (SystemVerilogCore.Projects.IVerilogInstanceSource?)null;
                         var baseParser = instance?.CreateVerilogDocumentParser(
                             SystemVerilogCore.Parsing.VerilogParseMode.SingleHierParse,
                             word.CancellationToken);
