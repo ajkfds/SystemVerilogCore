@@ -39,9 +39,34 @@ namespace SystemVerilogCore.Data
         // The parser's view of a tree item: its name, its relative path and its
         // children. Implementing it here is what lets the parser walk this tree
         // without naming the editor's Item.
-        Projects.IVerilogItem
+        Projects.IVerilogItem,
+        // The hierarchy builder's view of a node.
+        //
+        // `Children` is the INSTANCE hierarchy (TreeNodeChildren), not the item
+        // tree (Items): the builder must not see include-resolution entries as
+        // tree nodes. Declared explicitly so the two child lists cannot be
+        // confused - mixing them put instance nodes into the path tree and broke
+        // include resolution (measured: 22 tests).
+        Tree.IVerilogTreeNode
     {
         private WeakReference<VerilogItem>? parent;
+
+        // ---- Tree.IVerilogTreeNode ---------------------------------------
+
+        Tree.VerilogTreeNodeKind Tree.IVerilogTreeNode.Kind => this switch
+        {
+            VerilogInstanceItem instance => instance.InstancedBuildingBlock
+                is Verilog.BuildingBlocks.Interface
+                    ? Tree.VerilogTreeNodeKind.InterfaceInstance
+                    : Tree.VerilogTreeNodeKind.ModuleInstance,
+            _ => Tree.VerilogTreeNodeKind.File,
+        };
+
+        string? Tree.IVerilogTreeNode.InstanceKey => (this as VerilogInstanceItem)?.InstanceKey;
+
+        Parsing.IParsedDocument? Tree.IVerilogTreeNode.ParsedResult => ParsedResult;
+
+        IReadOnlyList<Tree.IVerilogTreeNode> Tree.IVerilogTreeNode.Children => TreeNodeChildren;
 
         // ---- Projects.IVerilogItem ---------------------------------------
         // Additive only: the parser declares Name / RelativePath / Items, and

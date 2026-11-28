@@ -110,7 +110,7 @@ namespace SystemVerilogCore.Data
         /// </para>
         /// </summary>
         private static IVerilogTreeNode AsTreeNode(VerilogItem item)
-            => item as IVerilogTreeNode ?? new ItemNode(item);
+            => item;
 
         /// <summary>
         /// The builder's view of a <see cref="VerilogItem"/>: its kind, its
