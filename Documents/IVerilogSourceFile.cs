@@ -145,16 +145,17 @@ namespace SystemVerilogCore.Documents
         /// none (or when the host has no item tree).
         ///
         /// <para>
-        /// The parser records an on-demand parsed module instance here so the
-        /// editor's tree shows it. A host without a tree (the language server)
-        /// returns null and the write is skipped.
-        /// </para>
-        ///
-        /// <para>
         /// Spelled <c>ChildItems</c> rather than <c>Items</c> on purpose: the
         /// editor's <c>ITextFile</c> already declares <c>Items</c>, and a second
         /// declaration would make every call site through the editor's file types
         /// ambiguous (CS0229).
+        /// </para>
+        ///
+        /// <para>
+        /// Prefer <see cref="IVerilogInstanceRecorder"/> for the one write the
+        /// parser makes: that contract says what is being recorded, and a host
+        /// whose tree is not this file's can answer it without pretending to have
+        /// an item list.
         /// </para>
         /// </summary>
         Projects.IVerilogItemList? ChildItems { get; }

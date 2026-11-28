@@ -498,11 +498,13 @@ namespace SystemVerilogCore.Verilog.Items
                             ParsedResult = instanceParsed,
                         };
 
-                        // Placed under the file that DECLARES the module (its
-                        // instances live there), then announced so each host
-                        // rebuilds its own view.
-                        word.RootParsedDocument.File?.ChildItems
-                            ?.AddOrUpdate(moduleInstantiation.Name, instanceNode);
+                        // Recorded under the file that DECLARES the module (its
+                        // instances live there), through the recorder contract:
+                        // the host decides where its tree keeps them, and the
+                        // declaration itself is announced so each host rebuilds
+                        // its own view.
+                        (baseFile as SystemVerilogCore.Documents.IVerilogInstanceRecorder)
+                            ?.RecordInstance(instanceNode);
                         (word.RootParsedDocument.File
                             as SystemVerilogCore.Documents.IVerilogPresentationNotifier)
                             ?.NotifyPresentationChanged();
