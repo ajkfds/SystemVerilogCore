@@ -1,0 +1,80 @@
+using System.Collections.Generic;
+using SystemVerilogCore.Parsing;
+using SystemVerilogCore.Verilog;
+using SystemVerilogCore.Verilog.BuildingBlocks;
+using SystemVerilogCore.Verilog.Expressions;
+using SystemVerilogCore.Verilog.Items;
+
+namespace SystemVerilogCore.Data
+{
+    /// <summary>
+    /// An instance node in the project's item tree: a module / interface
+    /// instantiation that was parsed on demand.
+    ///
+    /// <para>
+    /// <b>Why this is created by the parser.</b> When a file instantiates a
+    /// module with parameter overrides (<c>child #(.WIDTH(4)) u(...)</c>), the
+    /// override changes the port widths and the <c>generate</c> branches, so the
+    /// instantiated module has to be parsed <b>as that instance</b>. The parser
+    /// drives that parse itself, and the result belongs in the project's item
+    /// tree - which is a UI-free structure now (<see cref="VerilogItemProject"/>),
+    /// so the parser can record it without a host hook. Hosts only learn that
+    /// the tree changed (<see cref="VerilogItem.PresentationChanged"/>) and
+    /// rebuild their own nodes.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Why a separate type.</b> A plain <see cref="VerilogItem"/> is a file or
+    /// a folder: it answers "what does this path contain". An instance answers
+    /// different questions (which instantiation produced it, with which
+    /// overrides, of which building block). Keeping them as separate types means
+    /// the item tree never has to guess, and the instance-only facts do not
+    /// pollute the path-resolution tree.
+    /// </para>
+    /// </summary>
+    public sealed class VerilogInstanceItem : VerilogItem
+    {
+        /// <summary>
+        /// The instantiation this node stands for. Carries the parameter
+        /// overrides, which is what makes this instance's parse different from
+        /// the file's plain parse.
+        /// </summary>
+        public IBuildingBlockInstantiation? InstantiatingItem { get; init; }
+
+        /// <summary>
+        /// The name of the instantiated building block (the module / interface
+        /// being instantiated), not the instance name.
+        /// </summary>
+        public string? InstancedBuildingBlockName { get; init; }
+
+        /// <summary>
+        /// The instantiated building block, once it resolves. Null while the
+        /// definition has not been parsed yet.
+        /// </summary>
+        public BuildingBlock? InstancedBuildingBlock { get; set; }
+
+        /// <summary>
+        /// The parse result produced for this instance (with its parameter
+        /// overrides applied), or null until it has been parsed.
+        /// </summary>
+        public IParsedDocument? ParsedResult { get; set; }
+
+        /// <summary>
+        /// The instantiation's parameter overrides, as a plain dictionary.
+        /// </summary>
+        public IReadOnlyDictionary<string, Expression> ParameterOverrides =>
+            (IReadOnlyDictionary<string, Expression>?)
+                InstantiatingItem?.ParameterOverrides
+            ?? new Dictionary<string, Expression>();
+
+        /// <summary>
+        /// The parse-cache key of this instance (module name + parameter
+        /// overrides), used to tell two instances of the same module apart.
+        /// </summary>
+        public string? InstanceKey =>
+            InstancedBuildingBlock?.File is { } file && InstancedBuildingBlockName is { } name
+                ? Verilog.ParsedDocument.KeyGenerator(
+                    file, name, (Dictionary<string, Expression>?)InstantiatingItem?.ParameterOverrides)
+                : null;
+    }
+}

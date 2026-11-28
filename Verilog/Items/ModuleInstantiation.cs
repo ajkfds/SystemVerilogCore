@@ -519,12 +519,39 @@ namespace SystemVerilogCore.Verilog.Items
                             // setup's instance lookup, the include resolution inside
                             // the instance body) still need to find this instance, so
                             // ask the host to expose it through the same contract.
+                            // Record the instance in the project's item tree.
+                            //
+                            // The tree is UI-free now, so the PARSER can do this
+                            // itself: no host hook, no editor item type. The node
+                            // carries the instantiation (hence the overrides) and
+                            // the parse result, which is what the readers - the
+                            // hierarchy, the click path, the simulation setup -
+                            // look up by name. Hosts only learn that the tree
+                            // changed and rebuild their own nodes.
                             if (instanceParsed != null)
                             {
+                                SystemVerilogCore.Data.VerilogInstanceItem instanceNode = new()
+                                {
+                                    ID = moduleInstantiation.Name,
+                                    Name = moduleInstantiation.Name,
+                                    RelativePath = baseFile.FileRelativePath,
+                                    InstantiatingItem = moduleInstantiation,
+                                    InstancedBuildingBlockName = moduleInstantiation.SourceName,
+                                    InstancedBuildingBlock = instanceParsed.Root?.BuildingBlocks
+                                        .TryGetValue(moduleInstantiation.SourceName, out BuildingBlock? block) == true
+                                        ? block
+                                        : null,
+                                    ParsedResult = instanceParsed,
+                                };
+
+                                // Placed under the file that DECLARES the module
+                                // (its instances live there), then announced so
+                                // each host rebuilds its own view.
+                                word.RootParsedDocument.File?.ChildItems
+                                    ?.AddOrUpdate(moduleInstantiation.Name, instanceNode);
                                 (word.RootParsedDocument.File
-                                    as SystemVerilogCore.Documents.IVerilogInstanceItemSourceProvider)
-                                    ?.RegisterInstanceItem(
-                                        moduleInstantiation.Name, instanceParsed);
+                                    as SystemVerilogCore.Documents.IVerilogPresentationNotifier)
+                                    ?.NotifyPresentationChanged();
                             }
                         }
 

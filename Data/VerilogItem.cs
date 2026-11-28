@@ -55,10 +55,10 @@ namespace SystemVerilogCore.Data
         public virtual string ID { get; init; } = string.Empty;
 
         /// <summary>Project-relative path, '/'-separated.</summary>
-        public virtual string RelativePath { get; init; } = string.Empty;
+        public virtual string RelativePath { get; set; } = string.Empty;
 
         /// <summary>Display name.</summary>
-        public virtual string Name { get; init; } = string.Empty;
+        public virtual string Name { get; set; } = string.Empty;
 
         /// <summary>
         /// The project this item belongs to, or null when it is not attached yet.
