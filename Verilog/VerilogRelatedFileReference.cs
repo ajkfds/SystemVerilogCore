@@ -32,5 +32,15 @@ namespace SystemVerilogCore.Verilog
         public string ID { set; get; }
         public string ProjectName { get; set; }
         public string RelativeFilePath { get; set; }
+
+        /// <summary>
+        /// The name the reference was recorded under (a module / interface /
+        /// program / udp name), or null when the parser did not record one.
+        /// </summary>
+        /// <remarks>
+        /// A file can declare several building blocks, so the path alone cannot say
+        /// which definition was meant. Resolving the reference needs this name.
+        /// </remarks>
+        public string? DefinitionName { get; set; }
     }
 }

@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using SystemVerilogCore.Documents;
 using SystemVerilogCore.Projects;
+using SystemVerilogCore.Parsing;
 using SystemVerilogCore.Verilog;
 using SystemVerilogCore.Verilog.BuildingBlocks;
 using SystemVerilogCore.Verilog.DataObjects;
@@ -43,6 +44,15 @@ namespace SystemVerilogCore.Data
     /// a simulator compiles source files, and an instance wrapper has no path of
     /// its own. <see cref="GetSourceFile"/> unwraps an instance to the file it was
     /// declared in.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Host-independent.</b> Logging goes through
+    /// <see cref="IVerilogProject.Log"/>, project resolution through
+    /// <see cref="IVerilogProject.ResolveProject"/>, settings through
+    /// <see cref="IVerilogProject.Settings"/> and files through
+    /// <see cref="IVerilogSourceFile"/>. Nothing here names a host type, which is
+    /// what lets the editor and the language server collect the same list.
     /// </para>
     /// </summary>
     public class SimulationSetup
@@ -116,6 +126,12 @@ namespace SystemVerilogCore.Data
 
             /// <summary>Its setup (the shared instance from <see cref="ProjectSetups"/>).</summary>
             public SimulationSetup? Setup;
+
+            /// <summary>
+            /// The instance path that introduced this reference, when known. A
+            /// backend uses it to decide the library boundary.
+            /// </summary>
+            public string InstancePath = string.Empty;
         }
 
         /// <summary>
@@ -197,6 +213,911 @@ namespace SystemVerilogCore.Data
                 if (reference.Setup == null) continue;
                 CollectIncludePaths(reference.Setup, results, visited);
             }
+        }
+
+        // ---- collection ------------------------------------------------------
+
+        /// <summary>
+        /// Collects the compile list for <paramref name="buildingBlockName"/>
+        /// declared in <paramref name="file"/>, or null when the file has no parse
+        /// result or does not declare that block.
+        /// </summary>
+        /// <param name="file">
+        /// The file to start from. It may be an instance (an on-demand parse of
+        /// one instantiated block, with that instance's parameter overrides
+        /// applied), which is what the hierarchy has when the target module was
+        /// reached through an instantiation.
+        /// </param>
+        /// <param name="buildingBlockName">
+        /// Which block to walk. Required because a file can declare several, and
+        /// the first non-class block of a base parse is not necessarily the
+        /// instantiated one.
+        /// </param>
+        public static SimulationSetup? Create(IVerilogSourceFile? file, string buildingBlockName)
+        {
+            if (file == null || string.IsNullOrEmpty(buildingBlockName)) return null;
+
+            ParsedDocument? topParsedDocument = file.VerilogParsedResult as ParsedDocument;
+            if (topParsedDocument?.Root == null) return null;
+            if (!topParsedDocument.Root.BuildingBlocks.ContainsKey(buildingBlockName)) return null;
+
+            SimulationSetup setup = new();
+            setup.TopFile = file;
+            setup.Project = file.VerilogProject;
+            if (setup.Project != null) setup.ProjectSetups[setup.Project] = setup;
+
+            // The entry file must be in Files: the simulator compiles SOURCE files
+            // and nothing else adds the top file (the walk below only adds what it
+            // reaches through references).
+            IVerilogSourceFile topSourceFile = GetSourceFile(file);
+            if (!setup.Files.Contains(topSourceFile)) setup.Files.Add(topSourceFile);
+
+            setup.TopName = buildingBlockName;
+
+            SearchTraversal traversal = new();
+            SearchHier(file, buildingBlockName, traversal, setup, setup.TopName);
+
+            // Classes referenced by the collected class files pull in more class
+            // files. Bounded because a circular reference (A -> B -> A) would
+            // otherwise alternate batches forever.
+            List<IVerilogSourceFile> targetClassFiles = setup.ClassFiles.ToList();
+            int loopCount = 0;
+            while (true)
+            {
+                if (++loopCount > 1000) break;
+
+                List<IVerilogSourceFile> newClassFiles = new();
+                foreach (IVerilogSourceFile classFile in targetClassFiles)
+                {
+                    ParsedDocument? parsed = classFile.VerilogParsedResult as ParsedDocument;
+                    IVerilogParserSettings? settings = classFile.ProjectSettings as IVerilogParserSettings;
+                    if (parsed == null || settings == null) continue;
+
+                    foreach (string className in parsed.ReferencedUnitNameSpace)
+                    {
+                        IVerilogSourceFile? found = settings.UnitNameSpace.GetFile(className) as IVerilogSourceFile;
+                        if (found != null
+                            && !newClassFiles.Contains(found)
+                            && !setup.ClassFiles.Contains(found))
+                        {
+                            newClassFiles.Add(found);
+                        }
+                    }
+                }
+                if (newClassFiles.Count == 0) break;
+                foreach (IVerilogSourceFile found in newClassFiles)
+                {
+                    if (!setup.ClassFiles.Contains(found)) setup.ClassFiles.Add(found);
+                }
+                targetClassFiles = newClassFiles;
+            }
+
+            ReorderFilesByClassDependencies(setup);
+
+            if (setup.Failed) return null;
+
+            foreach (string module in CollectUnfoundModules(setup, new List<SimulationSetup>()))
+            {
+                setup.Log?.WriteWarning(module + " unfound");
+            }
+            return setup;
+        }
+
+        /// <summary>
+        /// Collects the compile list for <paramref name="file"/>'s first non-class
+        /// block, or null when it declares none.
+        /// </summary>
+        public static SimulationSetup? Create(IVerilogSourceFile? file)
+        {
+            ParsedDocument? parsed = file?.VerilogParsedResult as ParsedDocument;
+            BuildingBlock? block = FirstNonClassBlock(parsed);
+            if (block == null) return null;
+            return Create(file, block.Name);
+        }
+
+        /// <summary>The parser log of this setup's project, or null.</summary>
+        private IVerilogDiagnosticLog? Log => Project?.Log;
+
+        /// <summary>
+        /// The first block a setup would walk for a whole file: the first one that
+        /// is not a class / interface class / package.
+        /// </summary>
+        /// <remarks>
+        /// A class or package is not something a simulator elaborates, so a file
+        /// that declares one first still has a module to use as the top.
+        /// </remarks>
+        public static BuildingBlock? FirstNonClassBlock(ParsedDocument? parsedDocument)
+        {
+            if (parsedDocument?.Root == null) return null;
+            foreach (BuildingBlock block in parsedDocument.Root.BuildingBlocks.Values)
+            {
+                if (block is Class) continue;
+                if (block is InterfaceClass) continue;
+                if (block is Package) continue;
+                return block;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// The unresolved references of this setup and of every referenced
+        /// project's setup, each prefixed with the owning project's name.
+        /// </summary>
+        private static List<string> CollectUnfoundModules(
+            SimulationSetup setup, List<SimulationSetup> visited)
+        {
+            List<string> results = new();
+            if (visited.Contains(setup)) return results;
+            visited.Add(setup);
+
+            foreach (string module in setup.UnfoundModules)
+            {
+                string entry = setup.Project != null ? setup.Project.Name + ":" + module : module;
+                if (!results.Contains(entry)) results.Add(entry);
+            }
+            foreach (ExternalProjectReference reference in setup.ExternalProjectReferences)
+            {
+                if (reference.Setup == null) continue;
+                foreach (string entry in CollectUnfoundModules(reference.Setup, visited))
+                {
+                    if (!results.Contains(entry)) results.Add(entry);
+                }
+            }
+            return results;
+        }
+
+        /// <summary>
+        /// Orders each setup's files so that a referenced class is compiled before
+        /// the files that reference it, absorbing circular references with
+        /// <c>typedef class</c> forward declarations.
+        /// </summary>
+        private static void ReorderFilesByClassDependencies(SimulationSetup setup)
+        {
+            ReorderFilesByClassDependencies(setup, new List<SimulationSetup>());
+        }
+
+        private static void ReorderFilesByClassDependencies(
+            SimulationSetup setup, List<SimulationSetup> visited)
+        {
+            if (visited.Contains(setup)) return;
+            visited.Add(setup);
+
+            // Align the referenced projects first, so the ordering below already
+            // sees their final file lists.
+            foreach (ExternalProjectReference reference in setup.ExternalProjectReferences)
+            {
+                if (reference.Setup == null) continue;
+                ReorderFilesByClassDependencies(reference.Setup, visited);
+            }
+
+            try
+            {
+                ClassFileOrderResolver.Result result =
+                    ClassFileOrderResolver.ResolveOrder(setup.Files, setup);
+                if (result.OrderedFiles != null && result.OrderedFiles.Count > 0)
+                {
+                    setup.Files.Clear();
+                    setup.Files.AddRange(result.OrderedFiles);
+                }
+                if (result.CyclicGroups != null)
+                {
+                    foreach (HashSet<IVerilogSourceFile> group in result.CyclicGroups)
+                    {
+                        List<string> names = new();
+                        foreach (IVerilogSourceFile file in group)
+                        {
+                            try { names.Add(file.FileRelativePath); } catch { names.Add(file.Id); }
+                        }
+                        setup.Log?.WriteWarning(
+                            "class circular reference detected (typedef class will be inserted): "
+                            + string.Join(", ", names));
+                    }
+                }
+                if (result.ForwardDeclarations != null && result.ForwardDeclarations.Count > 0)
+                {
+                    setup.RequiredForwardDeclarations = result.ForwardDeclarations;
+                }
+            }
+            catch (Exception ex)
+            {
+                setup.Log?.WriteWarning("class file order resolver failed: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// The keys already walked. Two guards, and they are different:
+        /// <see cref="Path"/> stops a cycle (the same building block reached again
+        /// along the current chain), <see cref="Clean"/> memoises a subtree that
+        /// turned out to be instance-path independent.
+        /// </summary>
+        /// <remarks>
+        /// A permanent "visited" set (which this used to be) made a second instance
+        /// path to the same module skip its whole subtree, so the files that only
+        /// that path reached were missing. A path-local guard walks it again while
+        /// still stopping real cycles.
+        /// </remarks>
+        private sealed class SearchTraversal
+        {
+            public List<string> Path = new();
+            public HashSet<string> Clean = new(StringComparer.Ordinal);
+            public bool Truncated;
+        }
+
+        /// <summary>Depth cap: a pathological self-reference cannot be stopped by key alone.</summary>
+        private const int MaxSearchDepth = 512;
+
+        /// <summary>
+        /// Walks one file's references and instantiations, collecting the files
+        /// they reach.
+        /// </summary>
+        private static void SearchHier(
+            IVerilogSourceFile file,
+            string buildingBlockName,
+            SearchTraversal traversal,
+            SimulationSetup setup,
+            string path)
+        {
+            string projectName = file.VerilogProject?.Name ?? string.Empty;
+            string visitedKey = projectName + ":" + file.Id + ":" + buildingBlockName;
+
+            // A subtree already walked from another instance path contributed
+            // nothing new, so it can be skipped; anything still on the current
+            // path is a cycle.
+            if (traversal.Clean.Contains(visitedKey)) return;
+            if (traversal.Path.Contains(visitedKey)) return;
+
+            bool truncated = traversal.Path.Count >= MaxSearchDepth;
+            if (truncated)
+            {
+                // Not memoised below: the walk was cut short, so it is not known
+                // to be complete.
+                traversal.Truncated = true;
+                return;
+            }
+
+            traversal.Path.Add(visitedKey);
+            bool outerTruncated = traversal.Truncated;
+            traversal.Truncated = false;
+            int externalEntriesBefore = CountExternalEntryInstances(setup);
+
+            try
+            {
+                ParsedDocument? parsedDocument = file.VerilogParsedResult as ParsedDocument;
+                if (parsedDocument?.Root == null) return;
+
+                IVerilogProject? project = file.VerilogProject;
+                if (project == null) return;
+
+                // A file that belongs to another project is compiled as part of
+                // THAT project, so it goes into that project's setup; the walk
+                // continues there.
+                if (setup.Project != null && !ReferenceEquals(project, setup.Project))
+                {
+                    SimulationSetup ownerSetup = GetExternalProjectSetup(setup, project);
+                    if (ownerSetup != setup)
+                    {
+                        AddExternalEntryInstance(setup, path, buildingBlockName, project);
+                        if (ownerSetup.TopFile == null)
+                        {
+                            ownerSetup.TopFile = file;
+                            ownerSetup.TopName = buildingBlockName;
+                        }
+                        SearchHier(file, buildingBlockName, traversal, ownerSetup, path);
+                        return;
+                    }
+                }
+
+                IVerilogParserSettings? settings = file.ProjectSettings as IVerilogParserSettings;
+
+                // Unresolved instantiations of this file. Reported, but the walk
+                // continues: UnfoundModules is de-duplicated on Add and never
+                // cleared when a module later resolves, so returning here dropped
+                // the whole subtree of any file that ever recorded one - which is
+                // why modules visible in the hierarchy were missing from the setup.
+                foreach (string unfound in parsedDocument.UnfoundModules)
+                {
+                    if (IsResolvableCrossProjectReference(parsedDocument, unfound)) continue;
+                    setup.Log?.WriteWarning("unfound " + unfound);
+                    AddUnfoundModule(setup, file, unfound);
+                }
+
+                // Modules a backend links from a prebuilt library: their source is
+                // not compiled here, the library path is.
+                if (settings != null)
+                {
+                    foreach (string external in parsedDocument.ExternalRefrenceModules)
+                    {
+                        if (settings.ExtenralModuleLibraryPath.TryGetValue(external, out string? moduleLib)
+                            && !setup.ExternalLibraryPathList.Contains(moduleLib))
+                        {
+                            setup.ExternalLibraryPathList.Add(moduleLib);
+                        }
+                        if (settings.ExtenralPrimitiveLibraryPath.TryGetValue(external, out string? primitiveLib)
+                            && !setup.ExternalLibraryPathList.Contains(primitiveLib))
+                        {
+                            setup.ExternalLibraryPathList.Add(primitiveLib);
+                        }
+                    }
+                }
+
+                // Compilation-unit-scope types (classes) referenced by this file.
+                foreach (string className in parsedDocument.ReferencedUnitNameSpace)
+                {
+                    IVerilogSourceFile? classFile =
+                        settings?.UnitNameSpace.GetFile(className) as IVerilogSourceFile;
+                    if (classFile == null)
+                    {
+                        setup.Log?.WriteWarning("unfound " + className);
+                        AddUnfoundModule(setup, file, className);
+                        continue;
+                    }
+                    AppendClass(file, className, traversal, setup, new List<string>());
+                }
+
+                // Headers this file includes: they are not compiled, but their
+                // directories go on the include path.
+                foreach (IVerilogIncludeFile include in parsedDocument.IncludeFiles.Values)
+                {
+                    AppendIncludeFile(include, setup);
+                }
+
+                // Definition files this file refers to (module / interface /
+                // program / udp), recorded by the parse with the project that owns
+                // them so a cross-project reference lands in the right setup.
+                foreach (VerilogRelatedFileReference reference in parsedDocument.DefinitionNameSpaceRefs.Values)
+                {
+                    IVerilogProject? ownerProject = project.ResolveProject(reference.ProjectName);
+                    if (ownerProject == null)
+                    {
+                        setup.Log?.WriteWarning("referenced project not found: " + reference.ProjectName);
+                        setup.Failed = true;
+                        continue;
+                    }
+
+                    SimulationSetup ownerSetup = ReferenceEquals(ownerProject, setup.Project)
+                        ? setup
+                        : GetExternalProjectSetup(setup, ownerProject);
+
+                    // The reference records the file, not the definition name, so
+                    // resolve the file itself; the parse registered it by path.
+                    IVerilogSourceFile? definitionSource = ResolveReferencedFile(ownerProject, reference);
+                    if (definitionSource == null)
+                    {
+                        AddUnfoundModule(ownerSetup, file, reference.RelativeFilePath);
+                        continue;
+                    }
+
+                    if (!ownerSetup.Files.Contains(definitionSource)) ownerSetup.Files.Add(definitionSource);
+                }
+
+                foreach (string packageName in parsedDocument.ImportedPackages)
+                {
+                    AppendImportedPackage(packageName, traversal, setup);
+                }
+
+                if (!parsedDocument.Root.BuildingBlocks.TryGetValue(buildingBlockName, out BuildingBlock? block))
+                {
+                    return;
+                }
+                SearchNameSpace(file, traversal, block, setup, path);
+            }
+            finally
+            {
+                traversal.Path.RemoveAt(traversal.Path.Count - 1);
+
+                bool truncatedInside = traversal.Truncated;
+                traversal.Truncated = outerTruncated || truncatedInside;
+
+                // Memoise only when the subtree is complete AND contributed no
+                // instance-path dependent information. Everything else the walk
+                // collects (files, includes, imports, classes, library paths,
+                // reference edges, unfound names) is de-duplicated and
+                // instance-path independent.
+                if (!truncatedInside
+                    && CountExternalEntryInstances(setup) == externalEntriesBefore)
+                {
+                    traversal.Clean.Add(visitedKey);
+                }
+            }
+        }
+
+        /// <summary>How many entry-instance records the whole setup tree holds.</summary>
+        private static int CountExternalEntryInstances(SimulationSetup setup)
+        {
+            SimulationSetup root = setup.RootSetup ?? setup;
+            int total = 0;
+            foreach (SimulationSetup entry in root.ProjectSetups.Values)
+            {
+                total += entry.ExternalProjectEntryInstances.Count;
+            }
+            return total;
+        }
+
+        /// <summary>
+        /// Walks the named elements of a name space, following nested name spaces
+        /// (generate blocks), instantiations and typed declarations.
+        /// </summary>
+        private static void SearchNameSpace(
+            IVerilogSourceFile file,
+            SearchTraversal traversal,
+            NameSpace nameSpace,
+            SimulationSetup setup,
+            string path)
+        {
+            foreach (INamedElement element in nameSpace.NamedElements.Values)
+            {
+                // `@scope` annotations are comment references, not instances: their
+                // target is already collected through its own instantiation chain.
+                if (element is NameSpace scoped && scoped.IsVirtualScope) continue;
+
+                if (element is NameSpace nested)
+                {
+                    SearchNameSpace(file, traversal, nested, setup, path + "." + nested.Name);
+                    continue;
+                }
+
+                if (element is ModuleInstantiation moduleInstantiation)
+                {
+                    AppendModuleInstantiation(file, moduleInstantiation, traversal, setup, path);
+                    continue;
+                }
+
+                if (element is InterfaceInstance interfaceInstantiation)
+                {
+                    AppendInterfaceInstantiation(file, interfaceInstantiation, traversal, setup, path);
+                    continue;
+                }
+
+                // Program / udp instantiations are collected through
+                // ReferencedDefinitionNameSpace above, so there is nothing to do.
+                if (element is ProgramInstantiation || element is UdpInstantiation) continue;
+
+                if (element is DataObject dataObject)
+                {
+                    // A declaration is the only place a class / interface class /
+                    // virtual interface dependency appears without an instantiation.
+                    if (dataObject.DataType is ClassType
+                        || dataObject.DataType is Class
+                        || dataObject.DataType is UserDefinedType)
+                    {
+                        AppendClassInstance(file, dataObject, traversal, setup);
+                    }
+                    else if (dataObject.DataType is InterfaceClass)
+                    {
+                        AppendClassInstance(file, dataObject, traversal, setup);
+                    }
+                    else if (dataObject is VirtualInterface virtualInterface)
+                    {
+                        AppendVirtualInterfaceInstance(file, virtualInterface, traversal, setup);
+                    }
+                }
+            }
+        }
+
+        /// <summary>Walks one module instantiation's target and its dependencies.</summary>
+        private static void AppendModuleInstantiation(
+            IVerilogSourceFile file,
+            ModuleInstantiation instantiation,
+            SearchTraversal traversal,
+            SimulationSetup setup,
+            string path)
+        {
+            string newPath = string.IsNullOrEmpty(path) ? instantiation.Name : path + "." + instantiation.Name;
+
+            IVerilogProject? ownProject = file.VerilogProject;
+            IVerilogProject? targetProject = ownProject?.ResolveProject(instantiation.SourceProjectName);
+            bool crossProject = targetProject != null && !ReferenceEquals(targetProject, ownProject);
+
+            // The INSTANCE holds the parameter-overridden parse, so its subtree is
+            // what has to be walked: a definition file's base parse may carry the
+            // declared defaults, so modules selected by an overridden
+            // `generate if` would be missed.
+            IVerilogSourceFile? instance = FindInstanceItem(file, instantiation.Name, instantiation);
+
+            if (crossProject)
+            {
+                SimulationSetup subSetup = GetExternalProjectSetup(setup, targetProject!);
+                IVerilogSourceFile? target = instance
+                    ?? ResolveDefinitionFile(targetProject!, instantiation.SourceName);
+                if (target == null) return;
+
+                if (subSetup.TopFile == null)
+                {
+                    subSetup.TopFile = target;
+                    subSetup.TopName = instantiation.SourceName;
+                }
+
+                IVerilogSourceFile sourceFile = GetSourceFile(target);
+                if (!subSetup.Files.Contains(sourceFile)) subSetup.Files.Add(sourceFile);
+
+                SearchHier(target, instantiation.SourceName, traversal, subSetup, newPath);
+
+                ExternalProjectReference? edge =
+                    setup.ExternalProjectReferences.Find(r => ReferenceEquals(r.Setup, subSetup));
+                if (edge != null) edge.InstancePath = newPath;
+                return;
+            }
+
+            IVerilogSourceFile? source = instance
+                ?? ResolveDefinitionFile(ownProject, instantiation.SourceName);
+            if (source == null) return;
+
+            // The definition FILE is what the simulator compiles.
+            IVerilogSourceFile sourceFileOfDefinition = GetSourceFile(source);
+            if (!setup.Files.Contains(sourceFileOfDefinition)) setup.Files.Add(sourceFileOfDefinition);
+
+            SearchHier(source, instantiation.SourceName, traversal, setup, newPath);
+        }
+
+        /// <summary>Walks one interface instantiation's target and its dependencies.</summary>
+        private static void AppendInterfaceInstantiation(
+            IVerilogSourceFile file,
+            InterfaceInstance instantiation,
+            SearchTraversal traversal,
+            SimulationSetup setup,
+            string path)
+        {
+            string newPath = string.IsNullOrEmpty(path) ? instantiation.Name : path + "." + instantiation.Name;
+
+            IVerilogSourceFile? instance = FindInstanceItem(file, instantiation.Name, null);
+            IVerilogSourceFile? source = instance
+                ?? ResolveDefinitionFile(file.VerilogProject, instantiation.SourceName);
+            if (source == null) return;
+
+            IVerilogSourceFile sourceFileOfDefinition = GetSourceFile(source);
+            if (!setup.Files.Contains(sourceFileOfDefinition)) setup.Files.Add(sourceFileOfDefinition);
+
+            SearchHier(source, instantiation.SourceName, traversal, setup, newPath);
+        }
+
+        /// <summary>
+        /// The file that declares <paramref name="name"/> in
+        /// <paramref name="project"/>'s definition name space, or null.
+        /// </summary>
+        private static IVerilogSourceFile? ResolveDefinitionFile(IVerilogProject? project, string? name)
+        {
+            if (project == null || string.IsNullOrEmpty(name)) return null;
+            IVerilogParserSettings? settings = project.Settings as IVerilogParserSettings;
+            return settings?.DefinitionNameSpace.GetFile(name) as IVerilogSourceFile;
+        }
+
+        /// <summary>
+        /// The file a recorded reference points at, resolved through the project
+        /// that owns it.
+        /// </summary>
+        /// <remarks>
+        /// A reference records the file's path (and optionally the definition
+        /// name). The path is the reliable half: it is what the parse registered,
+        /// and it identifies the file even when the name was not recorded.
+        /// </remarks>
+        private static IVerilogSourceFile? ResolveReferencedFile(
+            IVerilogProject project, VerilogRelatedFileReference reference)
+        {
+            if (!string.IsNullOrEmpty(reference.DefinitionName))
+            {
+                IVerilogSourceFile? byName = ResolveDefinitionFile(project, reference.DefinitionName);
+                if (byName != null) return byName;
+            }
+
+            // Fall back to the project's item tree, which is keyed by the same
+            // project-relative path the reference recorded.
+            IVerilogItem? item = project.Items.FindByRelativePath(reference.RelativeFilePath);
+            if (item is IVerilogSourceFile source) return source;
+
+            string? fileName = System.IO.Path.GetFileName(reference.RelativeFilePath);
+            item = project.Items.FindByName(fileName);
+            return item as IVerilogSourceFile;
+        }
+
+        /// <summary>
+        /// The instance item the host registered for <paramref name="name"/>, or
+        /// null when the host has none (then the caller falls back to the
+        /// definition file).
+        /// </summary>
+        private static IVerilogSourceFile? FindInstanceItem(
+            IVerilogSourceFile file, string name, ModuleInstantiation? instantiation)
+        {
+            try
+            {
+                if (file is not IVerilogInstanceItemSource items) return null;
+
+                IVerilogSourceFile? found = items.FindInstanceItem(name) as IVerilogSourceFile;
+                if (found != null) return found;
+
+                // An instance array registers "name[i]" per element while the
+                // instantiation itself is keyed by the plain name. Every element
+                // resolves the same module with the same overrides, so one is
+                // representative.
+                if (instantiation?.InstanceRange != null)
+                {
+                    int count = instantiation.InstanceCount;
+                    for (int i = 0; i < count; i++)
+                    {
+                        found = items.FindInstanceItem(name + "[" + i + "]") as IVerilogSourceFile;
+                        if (found != null) return found;
+                    }
+                }
+            }
+            catch
+            {
+                // An unresolved instance must not fail the collection pass.
+            }
+            return null;
+        }
+
+        /// <summary>Collects the file that declares the type a declaration uses.</summary>
+        private static void AppendClassInstance(
+            IVerilogSourceFile file,
+            DataObject dataObject,
+            SearchTraversal traversal,
+            SimulationSetup setup)
+        {
+            string? typeName = null;
+
+            if (dataObject is Verilog.DataObjects.Variables.Object objectInstance)
+            {
+                typeName = objectInstance.GetSourceClass()?.Name;
+            }
+            else if (dataObject is UserDefinedVariable userDefined
+                && userDefined.DataType is UserDefinedType userDefinedType)
+            {
+                typeName = userDefinedType.Typedef?.Name;
+            }
+
+            if (string.IsNullOrEmpty(typeName)) return;
+            AppendClass(file, typeName, traversal, setup, new List<string>());
+        }
+
+        /// <summary>
+        /// Collects the file that declares a compilation-unit-scope type
+        /// (class / interface class / typedef) used by a declaration.
+        /// </summary>
+        private static void AppendClass(
+            IVerilogSourceFile referrer,
+            string typeName,
+            SearchTraversal traversal,
+            SimulationSetup setup,
+            List<string> ids)
+        {
+            IVerilogParserSettings? settings = referrer.ProjectSettings as IVerilogParserSettings;
+            IVerilogSourceFile? classFile = settings?.UnitNameSpace.GetFile(typeName) as IVerilogSourceFile;
+            if (classFile == null)
+            {
+                AddUnfoundModule(setup, referrer, typeName);
+                return;
+            }
+
+            IVerilogProject? ownerProject = classFile.VerilogProject;
+            SimulationSetup ownerSetup = ownerProject != null && !ReferenceEquals(ownerProject, setup.Project)
+                ? GetExternalProjectSetup(setup, ownerProject)
+                : setup;
+
+            IVerilogSourceFile source = GetSourceFile(classFile);
+            if (!ownerSetup.Files.Contains(source)) ownerSetup.Files.Add(source);
+            if (!ownerSetup.ClassFiles.Contains(source)) ownerSetup.ClassFiles.Add(source);
+
+            // The class file may itself reference other classes / packages.
+            SearchHier(source, typeName, traversal, ownerSetup, string.Empty);
+        }
+
+        /// <summary>Collects the interface definition a virtual interface refers to.</summary>
+        private static void AppendVirtualInterfaceInstance(
+            IVerilogSourceFile file,
+            VirtualInterface virtualInterface,
+            SearchTraversal traversal,
+            SimulationSetup setup)
+        {
+            Interface? sourceInterface = virtualInterface.GetSourceInterface();
+            if (sourceInterface == null)
+            {
+                if (virtualInterface.DataType is VirtualInterfaceType dataType
+                    && !string.IsNullOrEmpty(dataType.InterfaceIdentifier))
+                {
+                    AddUnfoundModule(setup, file, dataType.InterfaceIdentifier!);
+                }
+                return;
+            }
+
+            IVerilogParserSettings? settings = file.ProjectSettings as IVerilogParserSettings;
+            IVerilogSourceFile? interfaceFile =
+                settings?.DefinitionNameSpace.GetFile(sourceInterface.Name) as IVerilogSourceFile;
+            if (interfaceFile == null)
+            {
+                AddUnfoundModule(setup, file, sourceInterface.Name);
+                return;
+            }
+
+            IVerilogProject? ownerProject = interfaceFile.VerilogProject;
+            SimulationSetup ownerSetup = ownerProject != null && !ReferenceEquals(ownerProject, setup.Project)
+                ? GetExternalProjectSetup(setup, ownerProject)
+                : setup;
+
+            IVerilogSourceFile source = GetSourceFile(interfaceFile);
+            if (!ownerSetup.Files.Contains(source)) ownerSetup.Files.Add(source);
+        }
+
+        /// <summary>Collects one include header and the directory it lives in.</summary>
+        private static void AppendIncludeFile(IVerilogIncludeFile include, SimulationSetup setup)
+        {
+            IVerilogSourceFile? source = include.SourceFile;
+            if (source == null) return;
+
+            IVerilogProject? ownerProject = source.VerilogProject;
+            SimulationSetup ownerSetup = ownerProject != null && !ReferenceEquals(ownerProject, setup.Project)
+                ? GetExternalProjectSetup(setup, ownerProject)
+                : setup;
+
+            IVerilogSourceFile header = GetSourceFile(source);
+            if (ownerSetup.IncludeFiles.Contains(header)) return;
+            ownerSetup.IncludeFiles.Add(header);
+
+            string? absolute = ownerProject?.GetAbsolutePath(source.FileRelativePath);
+            if (string.IsNullOrEmpty(absolute)) return;
+            string? directory = System.IO.Path.GetDirectoryName(absolute);
+            if (directory == null) return;
+            if (!ownerSetup.IncludePaths.Contains(directory)) ownerSetup.IncludePaths.Add(directory);
+        }
+
+        /// <summary>
+        /// Collects the file that declares an imported package, and traces that
+        /// file's own references.
+        /// </summary>
+        private static void AppendImportedPackage(
+            string packageName, SearchTraversal traversal, SimulationSetup setup)
+        {
+            IVerilogProject? project = setup.Project;
+            IVerilogParserSettings? settings = project?.Settings as IVerilogParserSettings;
+            IVerilogSourceFile? packageFile = settings?.PackageNameSpace.GetFile(packageName) as IVerilogSourceFile;
+            if (packageFile == null) return;
+
+            IVerilogProject? ownerProject = packageFile.VerilogProject;
+            SimulationSetup ownerSetup = ownerProject != null && !ReferenceEquals(ownerProject, setup.Project)
+                ? GetExternalProjectSetup(setup, ownerProject)
+                : setup;
+
+            if (ownerSetup.ImportFiles.Contains(packageFile)) return;
+            ownerSetup.ImportFiles.Add(packageFile);
+
+            // A package is a compile unit too: ImportFiles only records the role.
+            IVerilogSourceFile source = GetSourceFile(packageFile);
+            if (!ownerSetup.Files.Contains(source)) ownerSetup.Files.Add(source);
+
+            SearchHier(source, packageName, traversal, ownerSetup, string.Empty);
+        }
+
+        /// <summary>
+        /// The setup that collects <paramref name="project"/>'s files, and the
+        /// reference edge from <paramref name="setup"/> to it.
+        /// </summary>
+        /// <remarks>
+        /// One setup per project, cached on the root, so two instance paths that
+        /// reference the same project share one compile unit instead of splitting
+        /// its file list. The edge is recorded on the setup that contains the
+        /// reference, because a backend uses it to place the library boundary.
+        /// </remarks>
+        private static SimulationSetup GetExternalProjectSetup(
+            SimulationSetup setup, IVerilogProject project)
+        {
+            SimulationSetup root = setup.RootSetup ?? setup;
+
+            if (!root.ProjectSetups.TryGetValue(project, out SimulationSetup? subSetup))
+            {
+                subSetup = new SimulationSetup
+                {
+                    Project = project,
+                    RootSetup = root,
+                    ProjectSetups = root.ProjectSetups,
+                };
+                root.ProjectSetups.Add(project, subSetup);
+            }
+
+            if (!ReferenceEquals(setup, subSetup)
+                && !setup.ExternalProjectReferences.Exists(r => ReferenceEquals(r.Setup, subSetup)))
+            {
+                setup.ExternalProjectReferences.Add(new ExternalProjectReference
+                {
+                    Project = project,
+                    Setup = subSetup,
+                });
+            }
+            return subSetup;
+        }
+
+        /// <summary>
+        /// Records that <paramref name="setup"/> reaches
+        /// <paramref name="project"/> at <paramref name="instancePath"/>.
+        /// </summary>
+        private static void AddExternalEntryInstance(
+            SimulationSetup setup, string instancePath, string moduleName, IVerilogProject project)
+        {
+            if (string.IsNullOrEmpty(instancePath)) return;
+            if (setup.ExternalProjectEntryInstances.ContainsKey(instancePath)) return;
+            setup.ExternalProjectEntryInstances[instancePath] = new ExternalProjectEntryInstanceInfo
+            {
+                InstancePath = instancePath,
+                ModuleName = moduleName,
+                Project = project,
+            };
+        }
+
+        /// <summary>
+        /// The instance paths at which this setup enters a referenced project, by
+        /// instance path. Two instances of the same module name differ here, which
+        /// is what a split compile needs to know.
+        /// </summary>
+        public Dictionary<string, ExternalProjectEntryInstanceInfo> ExternalProjectEntryInstances = new();
+
+        /// <summary>One instance path by which a referenced project is entered.</summary>
+        public class ExternalProjectEntryInstanceInfo
+        {
+            /// <summary>The instance path from this setup's top.</summary>
+            public string InstancePath = string.Empty;
+
+            /// <summary>The module instantiated at that path.</summary>
+            public string ModuleName = string.Empty;
+
+            /// <summary>The project that declares it.</summary>
+            public IVerilogProject? Project;
+        }
+
+        /// <summary>
+        /// Records <paramref name="name"/> as unresolved, as
+        /// <c>RelativePath:Name</c> so the log shows where it was referenced from.
+        /// </summary>
+        private static void AddUnfoundModule(
+            SimulationSetup setup, IVerilogSourceFile file, string name)
+        {
+            string entry;
+            try { entry = file.FileRelativePath + ":" + name; }
+            catch { entry = file.Id + ":" + name; }
+            if (!setup.UnfoundModules.Contains(entry)) setup.UnfoundModules.Add(entry);
+        }
+
+        /// <summary>
+        /// True when <paramref name="definitionName"/> - recorded as unfound by
+        /// some parse pass - is a cross-project reference whose definition file
+        /// resolves in the project that owns it.
+        /// </summary>
+        /// <remarks>
+        /// Such an entry is written by a pass that ran before the target project
+        /// was parsed, and UnfoundModules is de-duplicated on Add but never
+        /// cleared on a later successful pass. It is not a missing module.
+        /// </remarks>
+        private static bool IsResolvableCrossProjectReference(
+            ParsedDocument parsedDocument, string definitionName)
+        {
+            IVerilogProject? ownProject = parsedDocument.Project;
+            if (ownProject == null) return false;
+
+            foreach (VerilogRelatedFileReference reference in parsedDocument.DefinitionNameSpaceRefs.Values)
+            {
+                if (!string.Equals(reference.RelativeFilePath, definitionName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                IVerilogProject? owner = ownProject.ResolveProject(reference.ProjectName);
+                if (owner == null) continue;
+                if (ResolveDefinitionFile(owner, definitionName) != null) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// The source file behind <paramref name="file"/>.
+        /// </summary>
+        /// <remarks>
+        /// An instance is a view over its source file (it shares the buffer and the
+        /// parse results), and a simulator compiles SOURCE files - an instance
+        /// wrapper has no path of its own - so everything that goes into
+        /// <see cref="Files"/> or <see cref="IncludeFiles"/> passes through here.
+        /// </remarks>
+        private static IVerilogSourceFile GetSourceFile(IVerilogSourceFile file)
+        {
+            if (file is IVerilogSourceFileInstanceView view && view.SourceFile is { } source)
+            {
+                return source;
+            }
+            return file;
         }
     }
 }
