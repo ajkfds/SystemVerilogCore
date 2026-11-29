@@ -30,7 +30,7 @@ namespace SystemVerilogCore.Parsing
     /// one.
     /// </para>
     /// </summary>
-    public sealed class VerilogParser
+    public sealed class VerilogParser : IVerilogDocumentParser
     {
         private readonly ParsedDocument parsedDocument;
         private WordScanner word = null!;
@@ -105,11 +105,21 @@ namespace SystemVerilogCore.Parsing
 
         private readonly IVerilogSourceFile file;
 
+        /// <summary>Why this document is being parsed.</summary>
+        public VerilogParseMode ParseMode => parsedDocument.ParseMode;
+
         /// <summary>The parse result being filled in.</summary>
         public Verilog.ParsedDocument VerilogParsedDocument => parsedDocument;
 
         /// <summary>The parse result, as the contract.</summary>
         public IParsedDocument ParsedDocument => parsedDocument;
+
+        /// <summary>
+        /// Runs the parse. The result is available from
+        /// <see cref="VerilogParsedDocument"/> afterwards.
+        /// </summary>
+        /// <summary>Runs the parse, ignoring cancellation.</summary>
+        Task IVerilogDocumentParser.ParseAsync() => ParseAsync(null);
 
         /// <summary>
         /// Runs the parse. The result is available from
