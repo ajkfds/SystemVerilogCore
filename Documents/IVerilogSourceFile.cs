@@ -206,6 +206,37 @@ namespace SystemVerilogCore.Documents
             System.Threading.CancellationToken? token);
 
         /// <summary>
+        /// Creates a parser that parses this file AS ONE INSTANCE of
+        /// <paramref name="moduleName"/>, with the instantiation's parameter
+        /// overrides applied.
+        ///
+        /// <para>
+        /// A plain parse uses the declared defaults, so a module instantiated as
+        /// <c>child #(.P_WIDTH(5)) u(...)</c> would otherwise be reported with
+        /// <c>P_WIDTH = 8</c> and every width derived from it would be wrong. The
+        /// editor's hierarchy walks INSTANCES, so it needs this; the language
+        /// server gets the same result from <c>ParseEngine.ParseInstanceAsync</c>.
+        /// </para>
+        ///
+        /// <para>
+        /// Additive on purpose: a host that cannot parse instances returns null
+        /// (the caller then falls back to the plain file parse), so implementing
+        /// this is optional and no existing member changes meaning.
+        /// </para>
+        /// </summary>
+        /// <param name="moduleName">The instantiated building block.</param>
+        /// <param name="parameterOverrides">
+        /// Overrides written at the instantiation, or null for none.
+        /// </param>
+        /// <param name="parseMode">Why the document is being parsed.</param>
+        /// <param name="token">Cancellation token, or null.</param>
+        Parsing.IVerilogDocumentParser? CreateVerilogInstanceDocumentParser(
+            string moduleName,
+            System.Collections.Generic.Dictionary<string, Verilog.Expressions.Expression>? parameterOverrides,
+            Parsing.VerilogParseMode parseMode,
+            System.Threading.CancellationToken? token);
+
+        /// <summary>
         /// Accepts a parse result produced through
         /// <see cref="CreateVerilogDocumentParser"/>.
         ///
