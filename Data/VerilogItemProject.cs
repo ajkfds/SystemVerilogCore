@@ -124,6 +124,16 @@ namespace SystemVerilogCore.Data
         Documents.IVerilogIncludeFileFactory? Projects.IVerilogProject.IncludeFileFactory =>
             IncludeFileFactory;
 
+        /// <summary>
+        /// The absolute path of <paramref name="relativePath"/> under
+        /// <see cref="RootPath"/>, or null when no root is known.
+        /// </summary>
+        string? Projects.IVerilogProject.GetAbsolutePath(string? relativePath)
+        {
+            string? resolved = GetAbsolutePath(relativePath);
+            return string.IsNullOrEmpty(resolved) ? null : resolved;
+        }
+
         // ---- Projects.IVerilogItemTree -----------------------------------
         // The two questions the parser asks the tree: "the item at this relative
         // path" (same-folder include) and "a file with this name" (fallback when

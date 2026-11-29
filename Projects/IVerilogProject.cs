@@ -88,6 +88,17 @@ namespace SystemVerilogCore.Projects
         /// </para>
         /// </summary>
         Documents.IVerilogIncludeFileFactory? IncludeFileFactory { get; }
+
+        /// <summary>
+        /// The absolute path of <paramref name="relativePath"/> under this
+        /// project's root, or null when it has none.
+        /// </summary>
+        /// <remarks>
+        /// The simulator backend needs absolute paths, and a file list can span
+        /// projects - each file has to be resolved against the project that owns
+        /// it, so this is asked of the project rather than of a global root.
+        /// </remarks>
+        string? GetAbsolutePath(string? relativePath);
     }
 
     /// <summary>
