@@ -108,6 +108,24 @@ namespace SystemVerilogCore.Completion
                 };
                 string detail = contractItem.Kind.ToString();
 
+                // The candidate may already carry its expansion (a module name
+                // expands to a whole instantiation, a block keyword to its
+                // skeleton). VerilogSnippetCandidate reports that text directly,
+                // so a UI-free host gets the same insertion the editor performs
+                // without asking the snippet code again.
+                if (contractItem is VerilogSnippetCandidate snippetCandidate)
+                {
+                    entries.Add(new CompletionEntry
+                    {
+                        Text = text,
+                        Kind = kind,
+                        Detail = detail,
+                        InsertText = snippetCandidate.InsertText,
+                        InsertTextFormat = 2, // Snippet
+                    });
+                    continue;
+                }
+
                 // A module-name candidate expands to a FULL instantiation
                 // (parameter overrides + one named connection per port) when
                 // accepted, not just the module name. Report it with that text

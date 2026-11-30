@@ -76,6 +76,44 @@ namespace SystemVerilogCore.Snippets
             return null;
         }
 
+        /// <summary>
+        /// The autocomplete candidate for <paramref name="moduleName"/>: accepting
+        /// it inserts a whole instantiation (parameter overrides plus one named
+        /// connection per port, each an empty tab stop).
+        /// </summary>
+        /// <remarks>
+        /// This is the same text <see cref="ModuleInstanceSnippetBuilder"/> builds
+        /// for the "Insert Module Instance" tool, so the completion list and the
+        /// tool menu cannot insert different text. The tab stops use VS Code's
+        /// <c>${n}</c> syntax, which is why the candidate reports a snippet insert
+        /// format; a host that cannot insert snippets still gets the plain text
+        /// from <see cref="Documents.VerilogSnippetCandidate"/>.
+        /// </remarks>
+        public static Documents.IVerilogAutocompleteItem? CreateModuleInstanceCandidate(
+            IVerilogParserSettings settings,
+            string moduleName)
+        {
+            Module? module = ResolveModule(settings, moduleName);
+            if (module == null)
+            {
+                // The module is not registered (yet): offer the bare name rather
+                // than dropping the candidate, so a name is never missing.
+                return new Documents.VerilogAutocompleteCandidate(
+                    moduleName,
+                    (byte)Documents.VerilogColorType.Identifier,
+                    Documents.SystemVerilogAutocompleteItemKind.Module,
+                    null);
+            }
+
+            SnippetTemplate template = BuildInstantiationTemplate(
+                module, moduleName + "_0", "", null);
+            return new Documents.VerilogSnippetCandidate(
+                moduleName,
+                template.ToVscodeSnippet(),
+                Documents.SystemVerilogAutocompleteItemKind.Module,
+                (byte)Documents.VerilogColorType.Identifier);
+        }
+
         /// <summary>Last index of an IndexReference (the deepest scope offset).</summary>
         public static int LastIndex(IndexReference iref)
         {

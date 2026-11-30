@@ -477,7 +477,14 @@ namespace SystemVerilogCore.Verilog
             AutoCompleteTargetResolver { get; set; }
 
         Documents.IVerilogAutocompleteItem? IVerilogParserSettings.CreateModuleInstanceCandidate(
-            string moduleName) => ModuleInstanceCandidateFactory?.Invoke(moduleName);
+            string moduleName) =>
+            ModuleInstanceCandidateFactory?.Invoke(moduleName)
+            // Default: a snippet candidate that inserts a whole instantiation.
+            // The text generation is UI-free (SnippetBuilder), so the language
+            // server gets the same expansion the editor does; a host that wants a
+            // different presentation supplies the factory above.
+            ?? Snippets.SnippetBuilder.CreateModuleInstanceCandidate(
+                this, moduleName);
 
         Documents.IVerilogAutocompleteItem? IVerilogParserSettings.CreateKeywordCandidate(
             string keyword) => KeywordCandidateFactory?.Invoke(keyword);
@@ -519,11 +526,186 @@ namespace SystemVerilogCore.Verilog
                 return nameSpace != null || element != null;
             }
 
+            return ResolveAutoCompleteTarget(
+                item, parsedDocument, index,
+                out nameSpace, out element, out candidate, out candidateStartIndex);
+        }
+
+        /// <summary>
+        /// The default identifier-chain walk: resolves the enclosing name space,
+        /// the element the chain before the caret ends at, and the word being
+        /// typed.
+        /// </summary>
+        /// <remarks>
+        /// This is the parser's own tokenising logic (it walks the line with
+        /// <see cref="WordScanner"/> and resolves the chain with
+        /// <see cref="Expressions.NameReference"/>), so it belongs here rather than
+        /// in a host. The editor used to implement it in its data layer, which is
+        /// what made the completion path reference the editor assembly.
+        /// </remarks>
+        private static bool ResolveAutoCompleteTarget(
+            Documents.IVerilogSourceFile item,
+            ParsedDocument parsedDocument,
+            int index,
+            out NameSpace? nameSpace,
+            out INamedElement? element,
+            out string candidate,
+            out int candidateStartIndex)
+        {
+            candidate = "";
+            candidateStartIndex = 0;
             nameSpace = null;
             element = null;
-            candidate = "";
-            candidateStartIndex = index;
-            return false;
+
+            Documents.IVerilogTextDocument? codeDocument = item.VerilogTextDocument;
+            if (item.VerilogParsedResult == null) return false;
+            if (codeDocument == null) return false;
+            if (index < 0) index = 0;
+            if (index > codeDocument.Length) index = codeDocument.Length;
+
+            int line = codeDocument.GetLineAt(index);
+            int lineStartIndex = codeDocument.GetLineStartIndex(line);
+            string lineText = codeDocument.CreateString(
+                lineStartIndex, codeDocument.GetLineLength(line));
+            lineText = lineText.Substring(0, index - lineStartIndex);
+            candidateStartIndex = lineStartIndex;
+
+            bool ret = true;
+            if (index != 0)
+            {
+                // The caret right after a space / tab has no dot context: the
+                // callers use that to decide whether to fall back to the plain
+                // namespace listing.
+                char preChar = codeDocument.GetCharAt(index - 1);
+                if (preChar == ' ' || preChar == '\t') ret = false;
+            }
+
+            // Completion is also offered inside comments, so the comment opener
+            // is dropped from the text used for the chain walk.
+            int commentIndex = lineText.LastIndexOf("/*", StringComparison.Ordinal);
+            if (commentIndex > 0)
+            {
+                lineText = lineText.Substring(commentIndex + 2);
+                candidateStartIndex += commentIndex + 2;
+            }
+            commentIndex = lineText.LastIndexOf("//", StringComparison.Ordinal);
+            if (commentIndex > 0)
+            {
+                lineText = lineText.Substring(commentIndex + 2);
+                candidateStartIndex += commentIndex + 2;
+            }
+
+            int blockStartIndex = 0;
+            int blockEndIndex = 0;
+            {
+                Documents.IVerilogTextDocument document =
+                    new Documents.PlainTextDocument(lineText);
+                WordScanner word = new(document, parsedDocument, parsedDocument.SystemVerilog);
+
+                List<(string, int)> words = new();
+                while (!word.Eof)
+                {
+                    if (General.IsIdentifier(word.Text))
+                    {
+                        words.Add((word.Text, word.RootIndex));
+                        word.MoveNext();
+                        if (word.Text == "::" || word.Text == "->" || word.Text == ".")
+                        {
+                            words.Add((word.Text, word.RootIndex));
+                            word.MoveNext();
+                        }
+                        else
+                        {
+                            if (word.Eof) break;
+                            words.Clear();
+                        }
+                    }
+                    else
+                    {
+                        words.Add((word.Text, word.RootIndex));
+                        word.MoveNext();
+                        if (word.Eof) break;
+                        words.Clear();
+                    }
+                }
+
+                (string, int) lastWord;
+                if (words.Count == 0)
+                {
+                    lastWord = ("", 0);
+                }
+                else if (words[^1].Item1 is "." or "::" or "->")
+                {
+                    // caret right after a separator: the candidate word is empty
+                    lastWord = ("", words[^1].Item2 + words[^1].Item1.Length);
+                    blockEndIndex = words[^1].Item2;
+                    blockStartIndex = words[0].Item2;
+                }
+                else
+                {
+                    lastWord = words[^1];
+                    blockStartIndex = words[0].Item2;
+                    blockEndIndex = words.Count > 2 ? words[^2].Item2 : blockStartIndex;
+                }
+
+                candidate = lastWord.Item1;
+                candidateStartIndex += lastWord.Item2;
+            }
+
+            {
+                // The name space must be resolved from the LINE start, because the
+                // caret offset does not match the last parsed document.
+                IndexReference iref = IndexReference.Create(parsedDocument.IndexReference, lineStartIndex);
+                nameSpace = parsedDocument.GetNameSpace(iref);
+            }
+
+            string elementText = lineText.Substring(blockStartIndex, blockEndIndex - blockStartIndex);
+            if (nameSpace != null && elementText.Length != 0)
+            {
+                Documents.IVerilogTextDocument document =
+                    new Documents.PlainTextDocument(elementText);
+                WordScanner word = new(document, parsedDocument, parsedDocument.SystemVerilog);
+
+                Expressions.NameReference? nameReference =
+                    Expressions.NameReference.ParseCreate(word, nameSpace, true);
+                if (nameReference != null)
+                {
+                    (element, _) = nameReference.GetElement(nameSpace);
+                }
+
+                // A module / interface instance stands for the block it
+                // instantiates, so its members are the block's members.
+                if (element is Items.IBuildingBlockInstantiation instantiation)
+                {
+                    element = instantiation.GetInstancedBuildingBlock();
+                }
+            }
+
+            if (candidate.Length == 0)
+            {
+                // Undefined macro: "`name" is a candidate the project may define.
+                int wordIndex = index;
+                while (wordIndex > 0)
+                {
+                    char preChar = codeDocument.GetCharAt(wordIndex - 1);
+                    if (preChar is ' ' or '\r' or '\n' or '\t') break;
+                    wordIndex--;
+                }
+                if (wordIndex >= codeDocument.Length) return ret;
+                if (codeDocument.GetCharAt(wordIndex) != '`') return ret;
+
+                int lastIndex = wordIndex;
+                while (lastIndex + 1 < codeDocument.Length)
+                {
+                    char nextChar = codeDocument.GetCharAt(lastIndex + 1);
+                    if (nextChar is ' ' or '\r' or '\n' or '\t') break;
+                    lastIndex++;
+                }
+                candidate = codeDocument.CreateString(wordIndex, lastIndex - wordIndex + 1);
+                candidateStartIndex = wordIndex;
+            }
+
+            return ret;
         }
 
         /// <summary>
