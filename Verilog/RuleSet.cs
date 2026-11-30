@@ -70,6 +70,23 @@ namespace SystemVerilogCore.Verilog
             Description = "Not all ports are connected with wildcard named port connections. It is recommended to connect all ports."
         };
 
+        public Rule ExternalFunctionDataObjectIsReferencedWithoutPort = new Rule
+        {
+            Name = "ExternalFunctionDataObjectIsReferencedWithoutPort",
+            Severity = Rule.SeverityEnum.Warning,
+            Message = "external function dataobject is regerenced without port",
+            Description = "External function dataobject is regerenced without port."
+        };
+
+        public Rule ExternalTaskDataObjectIsReferencedWithoutPort = new Rule
+        {
+            Name = "ExternalTaskDataObjectIsReferencedWithoutPort",
+            Severity = Rule.SeverityEnum.Warning,
+            Message = "external task dataobject is regerenced without port",
+            Description = "External task dataobject is regerenced without port."
+        };
+
+
         // ------------------------------------------------------------------
         // rule enumeration
         // ------------------------------------------------------------------

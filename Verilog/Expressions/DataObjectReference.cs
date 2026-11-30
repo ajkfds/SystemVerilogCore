@@ -353,8 +353,14 @@ namespace SystemVerilogCore.Verilog.Expressions
                 owner = owner.Parent;
             }
 
-            string scopeKind = enclosing is Task_ ? "task" : "function";
-            reference.AddWarning("'" + dataObject.Name + "' is referenced from a " + scopeKind + " without a port");
+            if(enclosing is Task_)
+            {
+                reference.ApplyRule(word.RuleSet.ExternalTaskDataObjectIsReferencedWithoutPort);
+            }
+            else
+            {
+                reference.ApplyRule(word.RuleSet.ExternalFunctionDataObjectIsReferencedWithoutPort);
+            }
         }
 
         private static DataObjects.DataObject? GetDataObject(INamedElement owner, string name)
