@@ -776,6 +776,97 @@ namespace SystemVerilogCore.Verilog
         /// host with no project file never constructs one.
         /// </summary>
         public string CompileOption { get; set; } = "";
+
+        // ---- .setup.yaml ---------------------------------------------------
+
+        /// <summary>
+        /// Name of the settings file placed at a workspace root.
+        /// </summary>
+        /// <remarks>
+        /// The leading dot keeps it out of the way in a file listing, and the
+        /// double extension says what the file is (project settings) and what it
+        /// contains (YAML), so an editor highlights it as YAML.
+        /// </remarks>
+        public const string SetupFileName = ".setup.yaml";
+
+        /// <summary>
+        /// Reads <c>.setup.yaml</c> from <paramref name="rootPath"/> and applies
+        /// it to this instance.
+        /// </summary>
+        /// <param name="rootPath">The workspace root to look in.</param>
+        /// <param name="errorMessage">
+        /// Null on success (or when there is no file), otherwise why the file
+        /// could not be used. A malformed file leaves the settings unchanged:
+        /// guessing at half a file is worse than using the defaults.
+        /// </param>
+        /// <returns>True when a file was found and applied.</returns>
+        public bool LoadSetupFile(string? rootPath, out string? errorMessage)
+        {
+            errorMessage = null;
+            if (string.IsNullOrEmpty(rootPath)) return false;
+
+            string path = System.IO.Path.Combine(rootPath, SetupFileName);
+            if (!System.IO.File.Exists(path)) return false;
+
+            VerilogProjectSettingsSetup? setup;
+            try
+            {
+                setup = ParseSetupYaml(System.IO.File.ReadAllText(path), out errorMessage);
+            }
+            catch (Exception ex)
+            {
+                // An unreadable file must not break the parse.
+                errorMessage = ex.Message;
+                return false;
+            }
+
+            if (setup == null) return false;
+            ApplySetup(setup);
+            return true;
+        }
+
+        /// <summary>
+        /// Parses the YAML body of a <c>.setup.yaml</c> file.
+        /// </summary>
+        /// <param name="yamlText">The file content.</param>
+        /// <param name="errorMessage">
+        /// Null on success, otherwise the YAML / value error.
+        /// </param>
+        /// <returns>The parsed setup, or null when the YAML is malformed.</returns>
+        public static VerilogProjectSettingsSetup? ParseSetupYaml(
+            string? yamlText, out string? errorMessage)
+        {
+            errorMessage = null;
+            if (string.IsNullOrWhiteSpace(yamlText)) return new VerilogProjectSettingsSetup();
+
+            try
+            {
+                return new YamlDotNet.Serialization.DeserializerBuilder()
+                    .WithNamingConvention(
+                        YamlDotNet.Serialization.NamingConventions.CamelCaseNamingConvention.Instance)
+                    .IgnoreUnmatchedProperties()
+                    .Build()
+                    .Deserialize<VerilogProjectSettingsSetup>(yamlText);
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// The YAML body a <c>.setup.yaml</c> file should contain for these
+        /// settings, so a host can write one.
+        /// </summary>
+        public string ToSetupYaml()
+        {
+            return new YamlDotNet.Serialization.SerializerBuilder()
+                .WithNamingConvention(
+                    YamlDotNet.Serialization.NamingConventions.CamelCaseNamingConvention.Instance)
+                .Build()
+                .Serialize(ToSetup());
+        }
     }
 
     /// <summary>
