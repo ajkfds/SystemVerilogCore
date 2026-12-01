@@ -12,6 +12,7 @@ namespace SystemVerilogCore.Verilog
     /// </summary>
     public class VerilogProjectSettings :
         Projects.IVerilogProjectSettings,
+        Projects.IVerilogSetupFileSettings,
         IVerilogParserSettings
     {
         // ---- IVerilogProjectSettings -------------------------------------
@@ -822,6 +823,37 @@ namespace SystemVerilogCore.Verilog
 
             ApplySetupYaml(text, out errorMessage);
             return true;
+        }
+
+        /// <summary>
+        /// Writes <c>.setup.yaml</c> into <paramref name="rootPath"/>.
+        /// </summary>
+        /// <remarks>
+        /// The file is the primary form of these settings: a workspace carries its
+        /// configuration next to its sources, so opening it in the editor or in
+        /// VS Code gives the same parse. Written with LF and no BOM, because the
+        /// file is meant to be committed and diffed.
+        /// </remarks>
+        /// <param name="rootPath">The project root to write into.</param>
+        /// <param name="errorMessage">Null on success, otherwise why it failed.</param>
+        /// <returns>True when the file was written.</returns>
+        public bool SaveSetupFile(string? rootPath, out string? errorMessage)
+        {
+            errorMessage = null;
+            if (string.IsNullOrEmpty(rootPath)) return false;
+
+            try
+            {
+                string path = System.IO.Path.Combine(rootPath, SetupFileName);
+                string yaml = ToSetupYaml();
+                System.IO.File.WriteAllText(path, yaml, new System.Text.UTF8Encoding(false));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+                return false;
+            }
         }
 
         /// <summary>
