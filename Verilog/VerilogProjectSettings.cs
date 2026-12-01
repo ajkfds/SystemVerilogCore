@@ -19,7 +19,8 @@ namespace SystemVerilogCore.Verilog
         /// <summary>
         /// Identifier used when the settings are serialised into the project
         /// file. The editor passes its plugin id; a host with no project file
-        /// passes anything stable.
+        /// passes anything stable. It is also this settings' <c>.setup.yaml</c>
+        /// section key.
         /// </summary>
         public string ID { get; set; } = "Verilog";
 
@@ -756,7 +757,6 @@ namespace SystemVerilogCore.Verilog
         {
             return new VerilogProjectSettingsSetup
             {
-                ID = ID,
                 CompileOption = CompileOption,
             };
         }
@@ -791,13 +791,13 @@ namespace SystemVerilogCore.Verilog
 
         /// <summary>
         /// Reads <c>.setup.yaml</c> from <paramref name="rootPath"/> and applies
-        /// it to this instance.
+        /// every section it contains.
         /// </summary>
         /// <param name="rootPath">The workspace root to look in.</param>
         /// <param name="errorMessage">
-        /// Null on success (or when there is no file), otherwise why the file
-        /// could not be used. A malformed file leaves the settings unchanged:
-        /// guessing at half a file is worse than using the defaults.
+        /// Null on success (or when there is no file), otherwise why a section
+        /// could not be used. A section that fails leaves its own settings
+        /// unchanged; the other sections are still applied.
         /// </param>
         /// <returns>True when a file was found and applied.</returns>
         public bool LoadSetupFile(string? rootPath, out string? errorMessage)
@@ -808,10 +808,10 @@ namespace SystemVerilogCore.Verilog
             string path = System.IO.Path.Combine(rootPath, SetupFileName);
             if (!System.IO.File.Exists(path)) return false;
 
-            VerilogProjectSettingsSetup? setup;
+            string text;
             try
             {
-                setup = ParseSetupYaml(System.IO.File.ReadAllText(path), out errorMessage);
+                text = System.IO.File.ReadAllText(path);
             }
             catch (Exception ex)
             {
@@ -820,20 +820,129 @@ namespace SystemVerilogCore.Verilog
                 return false;
             }
 
-            if (setup == null) return false;
-            ApplySetup(setup);
+            ApplySetupYaml(text, out errorMessage);
             return true;
         }
 
         /// <summary>
-        /// Parses the YAML body of a <c>.setup.yaml</c> file.
+        /// Applies the YAML body of a <c>.setup.yaml</c> file to this settings
+        /// object and to the registered plugin sections.
         /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The file is a map of section id to body. This settings object's own
+        /// section is applied to <c>this</c> (so a second project never receives
+        /// the first project's values); every other section is handed to the
+        /// <see cref="IVerilogSetupSection"/> registered under that id.
+        /// </para>
+        /// <para>
+        /// A section the file does not mention keeps its defaults, and a section id
+        /// nobody registered is ignored, so a file written by a build with more
+        /// plugins still loads. A section that fails leaves its own settings
+        /// unchanged; the other sections are still applied.
+        /// </para>
+        /// </remarks>
         /// <param name="yamlText">The file content.</param>
-        /// <param name="errorMessage">
-        /// Null on success, otherwise the YAML / value error.
-        /// </param>
+        /// <param name="errorMessage">Null on success, otherwise the failures.</param>
+        /// <returns>True when the file was understood (even if a section failed).</returns>
+        public bool ApplySetupYaml(string? yamlText, out string? errorMessage)
+        {
+            errorMessage = null;
+            if (string.IsNullOrWhiteSpace(yamlText)) return true;
+
+            Dictionary<string, string>? sections;
+            try
+            {
+                sections = ParseSetupSections(yamlText);
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+                return false;
+            }
+            if (sections == null) return true;
+
+            List<string> problems = new();
+
+            if (sections.TryGetValue(ID, out string? ownBody))
+            {
+                string? problem = new VerilogCoreSetupSection(this).Load(ownBody);
+                if (problem != null) problems.Add(ID + ": " + problem);
+            }
+
+            foreach (IVerilogSetupSection section in VerilogSetupSections.All)
+            {
+                // The core's own section is applied above; the registry holds the
+                // plugins' (and a host that registers the core's id again would
+                // otherwise apply it twice).
+                if (string.Equals(section.ID, ID, StringComparison.Ordinal)) continue;
+                if (!sections.TryGetValue(section.ID, out string? body)) continue;
+
+                string? problem;
+                try
+                {
+                    problem = section.Load(body);
+                }
+                catch (Exception ex)
+                {
+                    problem = ex.Message;
+                }
+                if (problem != null) problems.Add(section.ID + ": " + problem);
+            }
+
+            if (problems.Count != 0) errorMessage = string.Join(" / ", problems);
+            return true;
+        }
+
+        /// <summary>
+        /// Splits a <c>.setup.yaml</c> body into section id to YAML body.
+        /// </summary>
+        /// <remarks>
+        /// The sections are read as a map of key to <b>raw YAML</b> rather than
+        /// deserialised here: the core does not know the settings' types, and each
+        /// section deserialises its own body. A section with no body becomes an
+        /// empty string (so a section can be "present but all defaults").
+        /// </remarks>
+        private static Dictionary<string, string>? ParseSetupSections(string yamlText)
+        {
+            YamlDotNet.RepresentationModel.YamlStream stream = new();
+            using (System.IO.StringReader reader = new(yamlText))
+            {
+                stream.Load(reader);
+            }
+            if (stream.Documents.Count == 0) return null;
+
+            if (stream.Documents[0].RootNode is not YamlDotNet.RepresentationModel.YamlMappingNode root)
+            {
+                throw new FormatException("the file must be a map of section id to settings");
+            }
+
+            Dictionary<string, string> sections = new(StringComparer.Ordinal);
+            YamlDotNet.Serialization.SerializerBuilder serializer =
+                new YamlDotNet.Serialization.SerializerBuilder();
+
+            foreach (KeyValuePair<YamlDotNet.RepresentationModel.YamlNode,
+                                  YamlDotNet.RepresentationModel.YamlNode> entry in root.Children)
+            {
+                if (entry.Key is not YamlDotNet.RepresentationModel.YamlScalarNode key) continue;
+
+                // Re-serialise the body so the section can deserialise it with its
+                // own type (the core cannot know that type).
+                string body = entry.Value is YamlDotNet.RepresentationModel.YamlScalarNode
+                    ? ((YamlDotNet.RepresentationModel.YamlScalarNode)entry.Value).Value ?? ""
+                    : serializer.Build().Serialize(entry.Value);
+                sections[key.Value ?? ""] = body;
+            }
+            return sections;
+        }
+
+        /// <summary>
+        /// Parses the YAML body of the core's own section.
+        /// </summary>
+        /// <param name="yamlText">The section body.</param>
+        /// <param name="errorMessage">Null on success, otherwise the YAML error.</param>
         /// <returns>The parsed setup, or null when the YAML is malformed.</returns>
-        public static VerilogProjectSettingsSetup? ParseSetupYaml(
+        public static VerilogProjectSettingsSetup? ParseCoreSetupYaml(
             string? yamlText, out string? errorMessage)
         {
             errorMessage = null;
@@ -859,27 +968,93 @@ namespace SystemVerilogCore.Verilog
         /// The YAML body a <c>.setup.yaml</c> file should contain for these
         /// settings, so a host can write one.
         /// </summary>
+        /// <remarks>
+        /// One block per section, keyed by its id: this settings' own section plus
+        /// every registered plugin section. A section that has nothing to save is
+        /// left out, so the file stays short.
+        /// </remarks>
         public string ToSetupYaml()
+        {
+            System.Text.StringBuilder sb = new();
+
+            List<IVerilogSetupSection> all = new() { new VerilogCoreSetupSection(this) };
+            all.AddRange(VerilogSetupSections.All);
+
+            foreach (IVerilogSetupSection section in all)
+            {
+                string? body;
+                try
+                {
+                    body = section.Save();
+                }
+                catch (Exception)
+                {
+                    continue;
+                }
+                if (string.IsNullOrWhiteSpace(body)) continue;
+
+                sb.Append(section.ID).Append(':').Append('\n');
+                foreach (string line in body.Replace("\r\n", "\n").Split('\n'))
+                {
+                    if (line.Length == 0) continue;
+                    sb.Append("  ").Append(line).Append('\n');
+                }
+            }
+            return sb.ToString();
+        }
+    }
+
+    /// <summary>
+    /// The persisted shape of the core's own section of <c>.setup.yaml</c>.
+    /// </summary>
+    public class VerilogProjectSettingsSetup
+    {
+        /// <summary>Compile options the user typed in the project property tab.</summary>
+        public string CompileOption { get; set; } = "";
+    }
+
+    /// <summary>
+    /// The core's own <c>.setup.yaml</c> section: the settings the parser itself
+    /// owns.
+    /// </summary>
+    /// <remarks>
+    /// A plugin adds its settings by registering its own
+    /// <see cref="IVerilogSetupSection"/>; it never touches this type, so a
+    /// plugin's settings stay in the plugin's assembly.
+    /// </remarks>
+    public sealed class VerilogCoreSetupSection : IVerilogSetupSection
+    {
+        private readonly VerilogProjectSettings settings;
+
+        public VerilogCoreSetupSection(VerilogProjectSettings settings)
+        {
+            this.settings = settings;
+        }
+
+        /// <summary>
+        /// The section key. The editor's plugin id is <c>Verilog</c>, so the file
+        /// keeps the same key it used in the project file.
+        /// </summary>
+        public string ID => settings.ID;
+
+        /// <inheritdoc />
+        public string? Load(string yaml)
+        {
+            VerilogProjectSettingsSetup? setup =
+                VerilogProjectSettings.ParseCoreSetupYaml(yaml, out string? errorMessage);
+            if (setup == null) return errorMessage;
+            settings.ApplySetup(setup);
+            return errorMessage;
+        }
+
+        /// <inheritdoc />
+        public string? Save()
         {
             return new YamlDotNet.Serialization.SerializerBuilder()
                 .WithNamingConvention(
                     YamlDotNet.Serialization.NamingConventions.CamelCaseNamingConvention.Instance)
                 .Build()
-                .Serialize(ToSetup());
+                .Serialize(settings.ToSetup());
         }
-    }
-
-    /// <summary>
-    /// The persisted shape of <see cref="VerilogProjectSettings"/>.
-    /// </summary>
-    public class VerilogProjectSettingsSetup
-    {
-        /// <summary>
-        /// Identifier used to dispatch deserialisation (the editor's plugin id).
-        /// </summary>
-        public string ID { get; set; } = "Verilog";
-
-        /// <summary>Compile options the user typed in the project property tab.</summary>
-        public string CompileOption { get; set; } = "";
     }
 }
