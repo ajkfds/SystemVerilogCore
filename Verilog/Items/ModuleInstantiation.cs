@@ -1528,7 +1528,10 @@ namespace SystemVerilogCore.Verilog.Items
             }
 
             sb.Append(Name);
-            sb.Append(" (\r\n");
+            // Every other line break in this method is "\n". Mixing in a "\r\n"
+            // here produced a text edit with mixed line endings, which the hosts
+            // apply verbatim into the user's document.
+            sb.Append(" (\n");
 
             first = true;
             string? portGroupName = null;
@@ -1541,7 +1544,7 @@ namespace SystemVerilogCore.Verilog.Items
                     portGroupName = port.PortGroupName;
                     sb.Append("// ");
                     sb.Append(portGroupName);
-                    sb.Append("\r\n");
+                    sb.Append("\n");
                 }
                 sb.Append(indent);
                 sb.Append(".");
