@@ -227,6 +227,39 @@ namespace SystemVerilogCore.AutoConnect
         };
 
         /// <summary>
+        /// The source range of the module instantiation at
+        /// <paramref name="index"/>: its first token through its terminating
+        /// <c>;</c> (end exclusive).
+        ///
+        /// <para>
+        /// The hosts replace the instantiation as a whole when the form is
+        /// applied, so both need the range. It used to be computed inside the
+        /// LSP handler, which meant the desktop host would have needed a copy.
+        /// </para>
+        /// </summary>
+        public static bool TryGetInstantiationRange(
+            Verilog.ParsedDocument? parsedDocument,
+            int index,
+            out int start,
+            out int end)
+        {
+            start = 0;
+            end = 0;
+            if (parsedDocument?.Root == null) return false;
+
+            Verilog.BuildingBlocks.BuildingBlock? enclosing = parsedDocument.GetBuildingBlockAt(index);
+            if (enclosing == null) return false;
+
+            Verilog.Items.ModuleInstantiation? instantiation =
+                FindInstantiationAt(enclosing, parsedDocument, index);
+            if (instantiation?.LastIndexReference == null) return false;
+
+            start = instantiation.BeginIndexReference.Indexes[^1];
+            end = instantiation.LastIndexReference.Indexes[^1] + 1;
+            return end > start;
+        }
+
+        /// <summary>
         /// Applies the user's choices and returns the replacement text for the
         /// instantiation, or null when the instantiation cannot be rebuilt.
         ///
