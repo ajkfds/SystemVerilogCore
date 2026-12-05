@@ -75,16 +75,16 @@ namespace SystemVerilogCore.Documents
                 sb.Append(signatureBlock);
             }
 
-            if (element.File != null)
-            {
-                string? path = element.File.AbsolutePath ?? element.File.Id;
-                if (!string.IsNullOrEmpty(path))
-                {
-                    sb.Append("\n\n_Defined in: `");
-                    sb.Append(path);
-                    sb.Append("`_");
-                }
-            }
+            //if (element.File != null)
+            //{
+            //    string? path = element.File.AbsolutePath ?? element.File.Id;
+            //    if (!string.IsNullOrEmpty(path))
+            //    {
+            //        sb.Append("\n\n_Defined in: `");
+            //        sb.Append(path);
+            //        sb.Append("`_");
+            //    }
+            //}
 
             return sb.ToString();
         }
