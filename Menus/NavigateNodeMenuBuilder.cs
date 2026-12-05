@@ -187,6 +187,28 @@ namespace SystemVerilogCore.Menus
             /// <summary>Body text (may be multi-line; the client only displays it).</summary>
             public string Text { get; set; } = string.Empty;
 
+            /// <summary>
+            /// A server-described form the client opens instead of showing
+            /// <see cref="Text"/>, or null when the row answers with text.
+            /// </summary>
+            /// <remarks>
+            /// <para>
+            /// This is the same mechanism the auto-connect snippet uses
+            /// (<see cref="Ui.UiSelectionForm"/> + <c>rtl/ui/open</c>), reused so a
+            /// menu row does not need a presentation of its own: the client sends
+            /// the kind back to <c>rtl/ui/open</c> and renders whatever rows the
+            /// server describes, exactly as it does for auto-connect and the
+            /// port-connection form.
+            /// </para>
+            /// <para>
+            /// The row still names <see cref="Title"/> so a host that cannot open
+            /// forms has something to show; <see cref="Text"/> stays empty for
+            /// these rows, which is what tells the client "open a form" rather than
+            /// "show a document".
+            /// </para>
+            /// </remarks>
+            public string? FormKind { get; set; }
+
             /// <summary>Clipboard text, when the entry copies something.</summary>
             public string? ClipboardText { get; set; }
 
@@ -504,7 +526,12 @@ namespace SystemVerilogCore.Menus
                     break;
 
                 case HierarchyMenuCatalog.ActionKind.ShowProperty:
-                    result.Text = BuildPropertyText(context);
+                    // The properties are a FORM now, not a text dump: the client
+                    // opens rtl/ui/open with this kind and the server describes the
+                    // rows (see NodePropertyFormBuilder). Same mechanism as the
+                    // auto-connect snippet, so there is no second presentation to
+                    // keep in step.
+                    result.FormKind = NodePropertyFormBuilder.FormKind;
                     break;
 
                 case HierarchyMenuCatalog.ActionKind.CreateFolder:
@@ -669,50 +696,9 @@ namespace SystemVerilogCore.Menus
             return sb.ToString();
         }
 
-        /// <summary>
-        /// The node's parsed properties, as text. One implementation for both
-        /// hosts: the editor shows it in a dialog, VS Code opens it in a
-        /// read-only document.
-        /// </summary>
-        private static string BuildPropertyText(NavigateNodeMenuContext context)
-        {
-            StringBuilder sb = new StringBuilder();
-            sb.Append("kind: ").Append(DescribeKind(context.Kind)).Append('\n');
-            sb.Append("label: ").Append(context.NodeLabel ?? "").Append('\n');
-            sb.Append("path: ").Append(context.WorkspaceRelativePath ?? "").Append('\n');
-            sb.Append("file: ").Append(context.FsPath ?? "").Append('\n');
-            if (!string.IsNullOrEmpty(context.InstancePath))
-            {
-                sb.Append("instance path: ").Append(context.InstancePath).Append('\n');
-            }
-
-            SystemVerilogCore.Verilog.ParsedDocument? parsedDocument =
-                context.File?.VerilogParsedResult as SystemVerilogCore.Verilog.ParsedDocument;
-            if (parsedDocument != null)
-            {
-                sb.Append("errors: ").Append(parsedDocument.ErrorCount).Append('\n');
-                sb.Append("warnings: ").Append(parsedDocument.WarningCount).Append('\n');
-            }
-            return sb.ToString();
-        }
-
-        /// <summary>
-        /// Human readable name of a node kind, so the property text says what was
-        /// right-clicked (the row applies to every kind, including folders and
-        /// the project root, which carry no parse result).
-        /// </summary>
-        private static string DescribeKind(HierarchyMenuCatalog.AppliesTo kind)
-        {
-            switch (kind)
-            {
-                case HierarchyMenuCatalog.AppliesTo.Project: return "project";
-                case HierarchyMenuCatalog.AppliesTo.Folder: return "folder";
-                case HierarchyMenuCatalog.AppliesTo.File: return "file";
-                case HierarchyMenuCatalog.AppliesTo.Instance: return "instance";
-                case HierarchyMenuCatalog.AppliesTo.Header: return "header";
-                case HierarchyMenuCatalog.AppliesTo.Package: return "package";
-                default: return "unknown";
-            }
-        }
+        // NOTE: BuildPropertyText / DescribeKind were removed here. The Property
+        // row answers with a form kind now (NodePropertyFormBuilder), so the text
+        // rendering it used had no callers left - and keeping it would have been a
+        // second presentation of the same facts to keep in step with the form.
     }
 }
