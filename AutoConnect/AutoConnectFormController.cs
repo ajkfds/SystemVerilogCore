@@ -6,30 +6,33 @@ using SystemVerilogCore.Ui;
 namespace SystemVerilogCore.AutoConnect
 {
     /// <summary>
-    /// The auto-connect form as a server-described UI: every decision the VS
-    /// Code webview used to make in JavaScript now lives here.
+    /// The auto-connect form, expressed as a <see cref="UiSelectionForm"/>.
     ///
     /// <para>
-    /// <b>What moved.</b> The webview's <c>stateOf()</c> (kept / accepted /
-    /// rejected / empty), its <c>acceptRow()</c> rule ("accept means
-    /// <c>candidates[0]</c>, unless the row keeps an expression connection"),
-    /// its <c>results[]</c> bookkeeping and its <c>selections</c> assembly were
-    /// domain decisions, not rendering. They are implemented once, here, and
-    /// covered by <c>AutoConnectFormControllerTests</c>; the renderer only turns
-    /// <see cref="UiNode"/>s into widgets.
+    /// <b>What this class is now.</b> It used to <b>be</b> the form: the whole
+    /// interaction model (accept / reject / keep, the arrow keys, the selection,
+    /// the state glyphs, the "accept means <c>candidates[0]</c> unless the row
+    /// keeps an expression" rule) was written into it, so it was the only
+    /// <see cref="IUiController"/> and every other "pick a value per row" tool
+    /// would have copied it. That model is now
+    /// <see cref="UiSelectionFormController"/>, and this class only <b>describes</b>
+    /// the auto-connect form with it: one row per port, the signal the editor
+    /// would connect, and the callback that rebuilds the instantiation.
     /// </para>
     ///
     /// <para>
-    /// <b>Keyboard model.</b> The desktop <c>AutoConnectWindow</c> drives the
-    /// form with the keyboard only (Up / Down move, Left or Space accept, Right
-    /// reject, Enter apply, Escape cancel). That model is reproduced here so
-    /// both hosts behave identically; the mouse handlers the webview offers are
-    /// just another way to fire the same node ids.
+    /// <b>Why the split matters.</b> The desktop editor and the VS Code webview
+    /// both drive this form, and both must behave identically to the desktop
+    /// <c>AutoConnectWindow</c> (Up / Down move, Left or Space accept, Right
+    /// reject, Enter apply, Escape cancel). Keeping that model in one generic
+    /// controller means a second form (the wrapper's C#, a future snippet) gets
+    /// the same behaviour without re-deriving it - and the auto-connect form
+    /// cannot drift away from the others.
     /// </para>
     ///
     /// <para>
     /// <b>Indices.</b> The form keeps the document offset it was opened at and
-    /// re-resolves the instantiation on every event. The document can be edited
+    /// re-resolves the instantiation on every apply. The document can be edited
     /// while the panel is open, and an offset that no longer lands on the same
     /// instantiation must not silently rewrite a different one - the controller
     /// reports that instead.
@@ -38,37 +41,13 @@ namespace SystemVerilogCore.AutoConnect
     public sealed class AutoConnectFormController : IUiController
     {
         /// <summary>Node id of the whole-form keyboard sink.</summary>
-        public const string RootNodeId = "root";
-
-        private const string AcceptHandler = "accept";
-        private const string RejectHandler = "reject";
-        private const string ApplyHandler = "apply";
-        private const string CancelHandler = "cancel";
-        private const string SelectPrefix = "select:";
+        public const string RootNodeId = UiSelectionFormController.RootNodeId;
 
         private readonly Verilog.ParsedDocument _parsedDocument;
         private readonly Func<int> _resolveIndex;
         private readonly Func<int, string> _getIndent;
-
-        private readonly List<Row> _rows = new();
-        private int _selected;
-        private bool _closed;
-
-        /// <summary>
-        /// One port row: the immutable description taken from the parse tree
-        /// plus the connection the user has chosen for it.
-        /// </summary>
-        private sealed class Row
-        {
-            public AutoConnectPort Port { get; init; } = new();
-
-            /// <summary>
-            /// The text that will be written for this port. Initialised from the
-            /// existing connection, exactly like the desktop window's
-            /// <c>ConnectionItem.target</c>.
-            /// </summary>
-            public string? Result { get; set; }
-        }
+        private readonly List<AutoConnectPort> _ports = new();
+        private readonly UiSelectionFormController _controller;
 
         /// <summary>
         /// Builds the controller for the instantiation at <paramref name="index"/>.
@@ -102,11 +81,34 @@ namespace SystemVerilogCore.AutoConnect
             ModuleName = model.ModuleName;
             InstanceName = model.InstanceName;
             Message = model.Message;
+            _ports.AddRange(model.Ports);
 
-            foreach (AutoConnectPort port in model.Ports)
+            List<UiSelectionRow> rows = new();
+            foreach (AutoConnectPort port in _ports)
             {
-                _rows.Add(new Row { Port = port, Result = port.CurrentConnection });
+                rows.Add(new UiSelectionRow
+                {
+                    Key = port.Name,
+                    Label = port.Name,
+                    Direction = port.Direction,
+                    Group = port.PortGroup,
+                    CurrentValue = port.CurrentConnection,
+                    Candidates = port.Candidates,
+                    KeepsExistingValue = port.KeepsExistingConnection,
+                });
             }
+
+            _controller = new UiSelectionFormController(
+                new UiSelectionForm
+                {
+                    Title = (ModuleName + " " + InstanceName).Trim(),
+                    Subtitle = "Accept the signal for each port, then Apply.",
+                    EmptyMessage = Message ?? "no module instantiation at the caret",
+                    Rows = rows,
+                    StaleMessage = "the instantiation is no longer at the caret; reopen the form",
+                    Apply = ApplySelections,
+                },
+                _resolveIndex);
         }
 
         /// <summary>Instantiated module name (the type).</summary>
@@ -119,470 +121,133 @@ namespace SystemVerilogCore.AutoConnect
         public string? Message { get; }
 
         /// <summary>Number of port rows (0 when the caret was not on an instantiation).</summary>
-        public int RowCount => _rows.Count;
+        public int RowCount => _controller.RowCount;
 
         /// <summary>The port row the keyboard is on.</summary>
-        public int SelectedIndex => _selected;
+        public int SelectedIndex => _controller.SelectedIndex;
 
         /// <summary>
         /// The connection currently chosen for a port, for tests and for the
         /// host's diagnostics. Null means "leave unconnected".
         /// </summary>
-        public string? GetResult(string portName)
-        {
-            foreach (Row row in _rows)
-            {
-                if (string.Equals(row.Port.Name, portName, StringComparison.Ordinal))
-                {
-                    return row.Result;
-                }
-            }
-            return null;
-        }
+        public string? GetResult(string portName) => _controller.GetResult(portName);
 
         // ------------------------------------------------------------------
         // IUiController
         // ------------------------------------------------------------------
 
         /// <inheritdoc/>
-        public Ui.UiNode Build()
-        {
-            Ui.UiStack root = new() { Id = RootNodeId, Gap = 8 };
-
-            root.Children.Add(new Ui.UiText
-            {
-                Id = "title",
-                Text = (ModuleName + " " + InstanceName).Trim(),
-                Kind = Ui.UiTextKind.Monospace,
-                Style = Ui.UiStyle.Default,
-            });
-
-            if (_rows.Count == 0)
-            {
-                root.Children.Add(new Ui.UiText
-                {
-                    Id = "empty",
-                    Text = Message ?? "no module instantiation at the caret",
-                    Kind = Ui.UiTextKind.Muted,
-                });
-                root.Children.Add(new Ui.UiStack { Horizontal = true, Gap = 8 }.With(
-                    new Ui.UiButton
-                    {
-                        Id = CancelHandler,
-                        Label = "Close",
-                        OnClick = CancelHandler,
-                        Style = Ui.UiStyle.Secondary,
-                    }));
-                return root;
-            }
-
-            root.Children.Add(new Ui.UiText
-            {
-                Id = "sub",
-                Text = "Accept the signal for each port, then Apply.",
-                Kind = Ui.UiTextKind.Muted,
-            });
-
-            root.Children.Add(BuildHeader());
-
-            Ui.UiStack rows = new() { Id = "rows", Gap = 1 };
-            string? lastGroup = null;
-            for (int i = 0; i < _rows.Count; i++)
-            {
-                Row row = _rows[i];
-
-                // Port groups (the editor's // @group annotations) become comment
-                // rows, like the desktop window. They are not selectable, so Up /
-                // Down always lands on a port.
-                if (!string.IsNullOrEmpty(row.Port.PortGroup)
-                    && !string.Equals(row.Port.PortGroup, lastGroup, StringComparison.Ordinal))
-                {
-                    lastGroup = row.Port.PortGroup;
-                    rows.Children.Add(new Ui.UiText
-                    {
-                        Id = "group:" + i,
-                        Text = "// " + row.Port.PortGroup,
-                        Kind = Ui.UiTextKind.Muted,
-                        Style = Ui.UiStyle.Muted,
-                    });
-                }
-
-                rows.Children.Add(BuildRow(i, row));
-            }
-            root.Children.Add(rows);
-
-            root.Children.Add(new Ui.UiText
-            {
-                Id = "hint",
-                Text = "\u2191/\u2193 move  \u00b7  \u2190 / Space accept  \u00b7  "
-                     + "\u2192 reject  \u00b7  Enter apply  \u00b7  Esc cancel",
-                Kind = Ui.UiTextKind.Muted,
-            });
-
-            root.Children.Add(new Ui.UiStack { Horizontal = true, Gap = 8 }.With(
-                new Ui.UiButton
-                {
-                    Id = ApplyHandler,
-                    Label = "Apply (Enter)",
-                    OnClick = ApplyHandler,
-                    Style = Ui.UiStyle.Primary,
-                },
-                new Ui.UiButton
-                {
-                    Id = CancelHandler,
-                    Label = "Cancel (Esc)",
-                    OnClick = CancelHandler,
-                    Style = Ui.UiStyle.Secondary,
-                }));
-
-            return root;
-        }
+        public Ui.UiNode Build() => _controller.Build();
 
         /// <inheritdoc/>
-        public Ui.UiActionResult Handle(Ui.UiEvent uiEvent)
-        {
-            if (uiEvent == null) return Ui.UiActionResult.WithTree(Build());
-            if (_closed) return Ui.UiActionResult.WithTree(Build());
-
-            try
-            {
-                return uiEvent.Kind switch
-                {
-                    "key" => HandleKey(uiEvent.Key),
-                    "click" => HandleClick(uiEvent.NodeId),
-                    "close" => Close(),
-                    _ => Ui.UiActionResult.WithTree(Build()),
-                };
-            }
-            catch (Exception)
-            {
-                // A server-described form must never take the language server
-                // down: an unexpected event simply leaves the tree as it is.
-                return Ui.UiActionResult.WithTree(Build());
-            }
-        }
-
-        // ------------------------------------------------------------------
-        // Rendering helpers
-        // ------------------------------------------------------------------
-
-        private static Ui.UiNode BuildHeader()
-        {
-            Ui.UiStack header = new() { Id = "header", Horizontal = true, Gap = 8 };
-            header.Children.Add(HeaderCell("Dir", 5));
-            header.Children.Add(HeaderCell("Connection (result) \u2192 candidate", 0));
-            return header;
-        }
-
-        private static Ui.UiText HeaderCell(string text, int _)
-            => new() { Text = text, Kind = Ui.UiTextKind.Muted, Style = Ui.UiStyle.Muted };
-
-        private Ui.UiNode BuildRow(int index, Row row)
-        {
-            AutoConnectPort port = row.Port;
-            UiState state = StateOf(row);
-            List<string> candidates = (List<string>)port.Candidates;
-            string best = candidates.Count > 0 ? candidates[0] : string.Empty;
-            string result = row.Result ?? string.Empty;
-
-            // The row reads like the desktop window's ConnectionItem:
-            //   .port( <the signal that will be written> )   -> <best candidate>
-            // The arrow only appears when the candidate differs from the result,
-            // so a settled row does not repeat the same name twice.
-            StringBuilder expression = new();
-            expression.Append('.').Append(port.Name).Append('(').Append(result).Append(')');
-            if (port.KeepsExistingConnection && result.Length > 0)
-            {
-                // The candidates are whole signal names, so this row keeps the
-                // written expression (AAA[2:1], {a, b}, ...). Say so instead of
-                // showing an arrow that will not be applied.
-                expression.Append(" (kept as written)");
-            }
-            else if (best.Length > 0 && !string.Equals(best, result, StringComparison.Ordinal))
-            {
-                expression.Append(" \u2192 ").Append(best);
-                if (candidates.Count > 1)
-                {
-                    expression.Append(" +").Append(candidates.Count - 1);
-                }
-            }
-
-            Ui.UiStack line = new()
-            {
-                Id = SelectPrefix + index,
-                Horizontal = true,
-                Gap = 8,
-                State = state,
-                Style = index == _selected ? Ui.UiStyle.Selected : Ui.UiStyle.Default,
-                OnClick = SelectPrefix + index,
-            };
-
-            line.Children.Add(new Ui.UiText
-            {
-                Id = "marker:" + index,
-                Text = index == _selected ? "\u25b6" : string.Empty,
-                Kind = Ui.UiTextKind.Muted,
-                Style = Ui.UiStyle.Muted,
-            });
-            line.Children.Add(new Ui.UiText
-            {
-                Id = "dir:" + index,
-                Text = port.Direction,
-                Kind = Ui.UiTextKind.Muted,
-                Style = Ui.UiStyle.Muted,
-            });
-            line.Children.Add(new Ui.UiText
-            {
-                Id = "expr:" + index,
-                Text = expression.ToString(),
-                Kind = Ui.UiTextKind.Monospace,
-                State = state,
-            });
-            line.Children.Add(new Ui.UiText
-            {
-                Id = "state:" + index,
-                Text = StateGlyph(state),
-                State = state,
-                Kind = state switch
-                {
-                    UiState.Accepted => Ui.UiTextKind.Success,
-                    UiState.Rejected => Ui.UiTextKind.Error,
-                    _ => Ui.UiTextKind.Muted,
-                },
-            });
-            line.Children.Add(new Ui.UiButton
-            {
-                Id = AcceptHandler + ":" + index,
-                Label = "\u2713",
-                OnClick = AcceptHandler + ":" + index,
-                Tooltip = "Accept (Left / Space)",
-                Enabled = candidates.Count > 0 || port.KeepsExistingConnection,
-            });
-            line.Children.Add(new Ui.UiButton
-            {
-                Id = RejectHandler + ":" + index,
-                Label = "\u2717",
-                OnClick = RejectHandler + ":" + index,
-                Tooltip = "Reject (Right)",
-            });
-
-            return line;
-        }
+        public Ui.UiActionResult Handle(Ui.UiEvent uiEvent) => _controller.Handle(uiEvent);
 
         /// <summary>
-        /// The glyph for a row state. Purely presentational, but kept next to the
-        /// state itself so the two hosts cannot disagree.
+        /// The glyph for a row state (kept on this type for the call sites and the
+        /// tests that already used it; the rule itself lives in
+        /// <see cref="UiSelectionFormController"/>).
         /// </summary>
-        public static string StateGlyph(UiState state) => state switch
-        {
-            UiState.Accepted => "\u2713",   // picked a candidate that is not connected yet
-            UiState.Kept => "=",            // already connected, nothing to change
-            UiState.Rejected => "\u2717",   // the port stays unconnected
-            UiState.Empty => "\u00b7",      // no connection and no candidate
-            _ => string.Empty,
-        };
+        public static string StateGlyph(UiState state) => UiSelectionFormController.StateGlyph(state);
 
         /// <summary>
         /// The state of a row: the decision the webview used to derive in
         /// <c>stateOf()</c>.
         /// </summary>
         public static UiState StateOf(string? currentConnection, string? result)
-        {
-            if (result == null) return string.IsNullOrEmpty(currentConnection) ? UiState.Empty : UiState.Rejected;
-            if (!string.IsNullOrEmpty(currentConnection)
-                && string.Equals(currentConnection, result, StringComparison.Ordinal))
-            {
-                return UiState.Kept;
-            }
-            return UiState.Accepted;
-        }
-
-        private UiState StateOf(Row row) => StateOf(row.Port.CurrentConnection, row.Result);
+            => UiSelectionFormController.StateOf(currentConnection, result);
 
         // ------------------------------------------------------------------
-        // Interaction
+        // applying
         // ------------------------------------------------------------------
-
-        private Ui.UiActionResult HandleKey(string? key)
-        {
-            switch (key)
-            {
-                case "ArrowDown":
-                    return Move(1);
-                case "ArrowUp":
-                    return Move(-1);
-                case "ArrowLeft":
-                case " ":
-                case "Spacebar":
-                    return Accept(_selected);
-                case "ArrowRight":
-                    return Reject(_selected);
-                case "Enter":
-                    return Apply();
-                case "Escape":
-                    return Close();
-                default:
-                    return Ui.UiActionResult.WithTree(Build());
-            }
-        }
-
-        private Ui.UiActionResult HandleClick(string? nodeId)
-        {
-            if (string.IsNullOrEmpty(nodeId)) return Ui.UiActionResult.WithTree(Build());
-
-            if (nodeId.StartsWith(SelectPrefix, StringComparison.Ordinal))
-            {
-                if (int.TryParse(nodeId.AsSpan(SelectPrefix.Length), out int index))
-                {
-                    return Select(index);
-                }
-                return Ui.UiActionResult.WithTree(Build());
-            }
-
-            switch (nodeId)
-            {
-                case ApplyHandler:
-                    return Apply();
-                case CancelHandler:
-                    return Close();
-            }
-
-            // Row buttons carry their row index: "accept:3" / "reject:3".
-            int separator = nodeId.LastIndexOf(':');
-            if (separator > 0 && int.TryParse(nodeId.AsSpan(separator + 1), out int rowIndex))
-            {
-                string handler = nodeId.Substring(0, separator);
-                if (handler == AcceptHandler) return Accept(rowIndex);
-                if (handler == RejectHandler) return Reject(rowIndex);
-            }
-
-            return Ui.UiActionResult.WithTree(Build());
-        }
-
-        private Ui.UiActionResult Move(int delta)
-        {
-            int next = _selected + delta;
-            // Clamped at both ends, like the desktop moveUpWard / moveDownWard.
-            if (next >= 0 && next < _rows.Count) _selected = next;
-            return Ui.UiActionResult.WithTree(Build());
-        }
-
-        private Ui.UiActionResult Select(int index)
-        {
-            if (index >= 0 && index < _rows.Count) _selected = index;
-            return Ui.UiActionResult.WithTree(Build());
-        }
-
-        private Ui.UiActionResult Accept(int index)
-        {
-            if (index < 0 || index >= _rows.Count) return Ui.UiActionResult.WithTree(Build());
-            Row row = _rows[index];
-
-            if (row.Port.KeepsExistingConnection)
-            {
-                // The candidates are whole signal names; "accept" on a row that
-                // keeps an expression must not replace the select.
-                row.Result = row.Port.CurrentConnection;
-            }
-            else if (row.Port.Candidates.Count > 0)
-            {
-                row.Result = row.Port.Candidates[0];
-            }
-            // With no candidate the row keeps its current state (the desktop
-            // ConnectionItem.Accept() does the same).
-
-            return AdvanceAndRender(index);
-        }
-
-        private Ui.UiActionResult Reject(int index)
-        {
-            if (index < 0 || index >= _rows.Count) return Ui.UiActionResult.WithTree(Build());
-            _rows[index].Result = null;
-            return AdvanceAndRender(index);
-        }
 
         /// <summary>
-        /// Moves to the next row after a per-row decision (the desktop window's
-        /// <c>moveDownWard()</c> after accept / reject).
+        /// Rebuilds the instantiation with the chosen connections and returns the
+        /// edit that replaces it.
         /// </summary>
-        private Ui.UiActionResult AdvanceAndRender(int index)
+        /// <remarks>
+        /// This is the only part that is specific to auto-connect: the generic
+        /// controller owns the interaction, and this callback owns the meaning of
+        /// "apply" (update the parse tree's port connections and regenerate the
+        /// statement text).
+        /// </remarks>
+        private UiSelectionApplyResult? ApplySelections(
+            int index,
+            IReadOnlyDictionary<string, string?> selections)
         {
-            if (index == _selected && _selected < _rows.Count - 1) _selected++;
-            return Ui.UiActionResult.WithTree(Build());
-        }
-
-        private Ui.UiActionResult Apply()
-        {
-            if (_rows.Count == 0) return Close();
-
-            int index = _resolveIndex();
-            if (index < 0)
-            {
-                return Ui.UiActionResult.WithTree(BuildWithMessage(
-                    "the instantiation is no longer at the caret; reopen the form"));
-            }
-
-            Dictionary<string, string?> selections = new(StringComparer.Ordinal);
-            foreach (Row row in _rows)
-            {
-                selections[row.Port.Name] = row.Result;
-            }
-
             string indent = _getIndent(index);
             string? replacement = AutoConnectBuilder.Apply(_parsedDocument, index, selections, indent);
-            if (replacement == null)
-            {
-                return Ui.UiActionResult.WithTree(BuildWithMessage("the instantiation could not be rebuilt"));
-            }
+            if (replacement == null) return null;
 
             if (!AutoConnectBuilder.TryGetInstantiationRange(_parsedDocument, index, out int start, out int end))
             {
-                return Ui.UiActionResult.WithTree(BuildWithMessage("the instantiation could not be located"));
+                return null;
             }
 
-            _closed = true;
-            Ui.UiActionResult result = Ui.UiActionResult.Close();
-            result.HostActions.Insert(0, new Ui.HostAction
-            {
-                Kind = "applyTextEdits",
-                Edits = new List<Ui.HostTextEdit>
-                {
-                    new() { Start = start, End = end, NewText = replacement },
-                },
-            });
-            return result;
-        }
-
-        private Ui.UiActionResult Close()
-        {
-            _closed = true;
-            return Ui.UiActionResult.Close();
-        }
-
-        private Ui.UiNode BuildWithMessage(string message)
-        {
-            Ui.UiNode tree = Build();
-            if (tree is Ui.UiStack stack)
-            {
-                stack.Children.Insert(0, new Ui.UiText
-                {
-                    Id = "error",
-                    Text = message,
-                    Kind = Ui.UiTextKind.Error,
-                });
-            }
-            return tree;
+            return new UiSelectionApplyResult { Start = start, End = end, NewText = replacement };
         }
     }
 
-    /// <summary>Small helpers so the tree construction stays readable.</summary>
-    internal static class UiStackExtensions
+    /// <summary>
+    /// Builds the auto-connect form as a <see cref="UiSelectionForm"/> without
+    /// wrapping it in a controller.
+    /// </summary>
+    /// <remarks>
+    /// A host that only wants the data (the LSP handler that answers
+    /// <c>rtl/ui/open</c> builds the controller, but a host that wants to show its
+    /// own dialog can use this) does not have to construct an
+    /// <see cref="IUiController"/>. Keeping the description separate is also what
+    /// lets the form be inspected without any state.
+    /// </remarks>
+    public static class AutoConnectForm
     {
-        /// <summary>Adds children and returns the stack (fluent construction).</summary>
-        public static UiStack With(this UiStack stack, params UiNode[] children)
+        /// <summary>
+        /// Describes the auto-connect form for the instantiation at
+        /// <paramref name="index"/>.
+        /// </summary>
+        public static UiSelectionForm Describe(
+            Verilog.ParsedDocument parsedDocument,
+            int index,
+            Func<int, string>? getIndent = null)
         {
-            foreach (UiNode child in children) stack.Children.Add(child);
-            return stack;
+            if (parsedDocument == null) throw new ArgumentNullException(nameof(parsedDocument));
+
+            Func<int, string> indent = getIndent ?? (_ => string.Empty);
+            AutoConnectModel model = AutoConnectBuilder.Build(parsedDocument, index);
+
+            List<UiSelectionRow> rows = new();
+            foreach (AutoConnectPort port in model.Ports)
+            {
+                rows.Add(new UiSelectionRow
+                {
+                    Key = port.Name,
+                    Label = port.Name,
+                    Direction = port.Direction,
+                    Group = port.PortGroup,
+                    CurrentValue = port.CurrentConnection,
+                    Candidates = port.Candidates,
+                    KeepsExistingValue = port.KeepsExistingConnection,
+                });
+            }
+
+            return new UiSelectionForm
+            {
+                Title = (model.ModuleName + " " + model.InstanceName).Trim(),
+                Subtitle = "Accept the signal for each port, then Apply.",
+                EmptyMessage = model.Message ?? "no module instantiation at the caret",
+                Rows = rows,
+                StaleMessage = "the instantiation is no longer at the caret; reopen the form",
+                Apply = (at, selections) =>
+                {
+                    string? replacement = AutoConnectBuilder.Apply(
+                        parsedDocument, at, selections, indent(at));
+                    if (replacement == null) return null;
+                    if (!AutoConnectBuilder.TryGetInstantiationRange(parsedDocument, at, out int start, out int end))
+                    {
+                        return null;
+                    }
+                    return new UiSelectionApplyResult { Start = start, End = end, NewText = replacement };
+                },
+            };
         }
     }
 }

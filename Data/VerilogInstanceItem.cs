@@ -72,6 +72,45 @@ namespace SystemVerilogCore.Data
         public BuildingBlock? InstancedBuildingBlock { get; set; }
 
         /// <summary>
+        /// <c>true</c> when the instantiation resolves into a different project
+        /// (<c>// @project &lt;name&gt;</c>).
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The instantiation records the name of the project it resolved the
+        /// block in, so the comparison is exact and needs no second lookup: a
+        /// local instance reports this project's own name and compares equal.
+        /// </para>
+        /// <para>
+        /// Read through the contract, not the concrete
+        /// <see cref="Verilog.Items.ModuleInstantiation"/>, so an interface /
+        /// program / UDP instantiation is answered too (they never carry an
+        /// <c>// @project</c>, so they answer <c>false</c>).
+        /// </para>
+        /// </remarks>
+        public bool IsCrossProject
+        {
+            get
+            {
+                if (InstantiatingItem == null) return false;
+
+                string declared = InstantiatingItem.SourceProjectName;
+                if (string.IsNullOrEmpty(declared)) return false;
+
+                // Compared against the INSTANTIATION's project, not this node's:
+                // the parser recorded SourceProjectName from that very project,
+                // so the two are the same object for a local instantiation. The
+                // node's own Project is the UI-free item tree (named "root"),
+                // which would never match and would mark every instance as
+                // cross-project.
+                string? ownName = InstantiatingItem.Project?.Name;
+                if (string.IsNullOrEmpty(ownName)) return false;
+
+                return !string.Equals(declared, ownName, System.StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        /// <summary>
         /// The instantiation's parameter overrides, as a plain dictionary.
         /// </summary>
         public IReadOnlyDictionary<string, Expression> ParameterOverrides =>

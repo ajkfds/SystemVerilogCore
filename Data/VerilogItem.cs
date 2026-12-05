@@ -65,6 +65,11 @@ namespace SystemVerilogCore.Data
 
         Parsing.IParsedDocument? Tree.IVerilogTreeNode.ParsedResult => ParsedResult;
 
+        // An instance knows the project its block was resolved in; a file node
+        // never is a cross-project reference (it IS the project's own file).
+        bool Tree.IVerilogTreeNode.IsCrossProject =>
+            (this as VerilogInstanceItem)?.IsCrossProject ?? false;
+
         IReadOnlyList<Tree.IVerilogTreeNode> Tree.IVerilogTreeNode.Children =>
             Items.GetSnapShot();
 

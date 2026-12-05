@@ -377,7 +377,7 @@ namespace SystemVerilogCore.Menus
                     new Entry
                     {
                         Id = MenuId.SimulationSetup,
-                        Label = "Simulation Setup (files)",
+                        Label = "▶ Simulation Setup (files)",
                         Detail = "list the files / top module the simulator would compile",
                         Targets = AppliesTo.File | AppliesTo.Instance,
                         Group = 10,
@@ -388,7 +388,7 @@ namespace SystemVerilogCore.Menus
             new Entry
             {
                 Id = MenuId.OpenInExplorer,
-                Label = "Open in Explorer",
+                Label = "🔍 Open in Explorer",
                 Detail = "reveal the node's file in the OS file manager",
                 Group = 40,
                 Action = ActionKind.RevealInOS,
@@ -410,7 +410,7 @@ namespace SystemVerilogCore.Menus
             new Entry
             {
                 Id = MenuId.CopyInstancePath,
-                Label = "Copy Instance Path",
+                Label = "▶️ Copy Instance Path",
                 Detail = "copy the instance path (u_mid.u_leaf)",
                 Targets = AppliesTo.Instance,
                 Group = 50,

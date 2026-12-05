@@ -76,6 +76,31 @@ dragged the whole Avalonia dependency graph into the bundled server.
   was deleted. `HoverContent` / `IHoverContentProvider` remain as the extension
   point for a host that knows more than the default.
 
+## Name spaces are per project
+
+A project **is** a name space. Its three tables
+(`DefinitionNameSpace` / `PackageNameSpace` / `UnitNameSpace` in
+`VerilogProjectSettings`) hold only the declarations of the files below that
+project's root, so:
+
+- two projects may declare the **same** module / package name without colliding;
+- a declaration of another project is **not** visible. The instantiation has to
+  say `// @project <project name>`; `IVerilogProject.ResolveProject` is the only
+  path across the boundary (`ModuleInstantiation.ParseAsync` swaps the settings
+  to the target project's before it resolves the module and its
+  parameter-overridden parse);
+- `IVerilogNameSpaceFile.ProjectName` records the **project name** (not a path),
+  which is the key the annotation resolves by;
+- `ParsedDocument.KeyGenerator` starts the cache key with the project name, so
+  two projects' parses of the same relative path cannot alias.
+
+A host implements this by giving each workspace folder its own
+`IVerilogProject`: the language server keys its `InMemoryProject` by workspace
+root (`GetOrCreateProjectForRoot`), never by folder name, because two open
+folders may share a name. A file that lives outside every workspace folder
+belongs to a **rootless** project - it is parsed and gets diagnostics, but it
+joins no name space.
+
 ## Thread freedom
 
 - The tree and the parse results are readable and updatable from **any thread**.

@@ -37,6 +37,43 @@ namespace SystemVerilogCore.Snippets
     /// </summary>
     public static class SnippetProvider
     {
+        /// <summary>
+        /// Asked to build a snippet this assembly does not define, or null when
+        /// the host does not own <c>name</c>.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>Why a hook and not a registry.</b> The snippets above are the
+        /// editor's own tools and must stay one implementation, so they are a
+        /// plain switch. A host that wants to add a snippet of its own (a
+        /// wrapper's C#, a plugin) cannot extend that switch - the core assembly
+        /// does not know it. The host installs one delegate at startup and the
+        /// switch falls through to it, which is the same shape as
+        /// <see cref="Menus.NavigateNodeMenuBuilder.ContributedRowInvoker"/> and
+        /// <see cref="Documents.HoverContent.RegisterProvider"/>.
+        /// </para>
+        /// <para>
+        /// Returning null means "not mine", so the caller still reports
+        /// <c>unknown snippet: &lt;name&gt;</c> - a host can add snippets, never
+        /// redefine the built-in ones (the switch is tried first).
+        /// </para>
+        /// <para>
+        /// The hook receives the same arguments as <see cref="GetSnippets"/>, so a
+        /// contributed snippet has the full context (the file, the parse result,
+        /// the caret and the selection) and builds its text with
+        /// <see cref="SnippetTemplate"/> like the built-in ones.
+        /// </para>
+        /// </remarks>
+        public static Func<
+            IVerilogSourceFile,
+            ParsedDocument,
+            int,
+            string,
+            string?,
+            int,
+            int,
+            SnippetResult?>? ContributedSnippetFactory { get; set; }
+
         /// <summary>One snippet the host can insert or apply as a replacement.</summary>
         public sealed class SnippetEntry
         {
@@ -156,6 +193,23 @@ namespace SystemVerilogCore.Snippets
             int selectionEnd)
         {
             SnippetResult result = new SnippetResult();
+
+            // A name the core does not define may belong to the host. It is asked
+            // FIRST, before the "has it been parsed" gate, because a contributed
+            // snippet can be literal text (a file header) that needs no parse
+            // result at all. A BUILT-IN name never reaches the host: the switch
+            // below answers it, so a contributed name can never shadow one of the
+            // editor's tools.
+            if (!IsBuiltInName(name))
+            {
+                SnippetResult? contributed = TryContributed(
+                    file, parsedDocument, index, name, argument, selectionStart, selectionEnd);
+                if (contributed != null) return contributed;
+
+                result.Message = "unknown snippet: " + name;
+                return result;
+            }
+
             if (file == null || parsedDocument == null)
             {
                 result.Message = "the file has not been parsed yet";
@@ -166,6 +220,12 @@ namespace SystemVerilogCore.Snippets
                 result.Message = "the file has not been parsed yet";
                 return result;
             }
+
+            // A host may contribute a snippet the core does not define. It is
+            // asked only AFTER the built-in switch below, so a host can add a
+            // name but never redefine one of the editor's tools. The hook is
+            // consulted only for an UNKNOWN name, which is why it lives in the
+            // switch's default branch.
 
             switch (name)
             {
@@ -188,11 +248,80 @@ namespace SystemVerilogCore.Snippets
                     ModPortSnippetBuilder.Build(parsedDocument, index, result);
                     break;
                 default:
+                    // Unreachable: an unknown name was answered by the host hook
+                    // (or reported) before the parse gate above.
                     result.Message = "unknown snippet: " + name;
                     break;
             }
             return result;
         }
+
+        /// <summary>
+        /// True when <paramref name="name"/> is one of the snippets this assembly
+        /// defines, i.e. a name the host must not be asked about.
+        /// </summary>
+        private static bool IsBuiltInName(string name)
+        {
+            switch (name)
+            {
+                case SnippetName.AlwaysFF:
+                case SnippetName.AutoFormat:
+                case SnippetName.ModuleInstance:
+                case SnippetName.PortConnectionCreate:
+                case SnippetName.PortInvert:
+                case SnippetName.ModPort:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// Asks the host's <see cref="ContributedSnippetFactory"/>, or returns null
+        /// when there is no hook or the host does not own <paramref name="name"/>.
+        /// </summary>
+        /// <remarks>
+        /// A hook that throws must not take the whole request down: the caller then
+        /// reports the ordinary "unknown snippet" message, which is also what a
+        /// client sees when the server binary is older than the extension.
+        /// </remarks>
+        private static SnippetResult? TryContributed(
+            IVerilogSourceFile file,
+            ParsedDocument parsedDocument,
+            int index,
+            string name,
+            string? argument,
+            int selectionStart,
+            int selectionEnd)
+        {
+            Func<IVerilogSourceFile, ParsedDocument, int, string, string?, int, int, SnippetResult?>? hook =
+                ContributedSnippetFactory;
+            if (hook == null) return null;
+
+            try
+            {
+                return hook(file, parsedDocument, index, name, argument, selectionStart, selectionEnd);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// The snippet names the core defines, plus whatever a host contributed.
+        /// Used by hosts that have to list them (a command palette, a settings
+        /// validator) without hard-coding the list.
+        /// </summary>
+        public static IReadOnlyList<string> BuiltInSnippetNames { get; } = new[]
+        {
+            SnippetName.AlwaysFF,
+            SnippetName.AutoFormat,
+            SnippetName.ModuleInstance,
+            SnippetName.PortConnectionCreate,
+            SnippetName.PortInvert,
+            SnippetName.ModPort,
+        };
 
         /// <summary>
         /// True when the caret sits on a module instantiation, i.e. the tools

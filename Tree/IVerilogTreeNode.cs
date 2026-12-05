@@ -73,6 +73,27 @@ namespace SystemVerilogCore.Tree
         /// <summary>The node's parse result, or null when it has not been parsed.</summary>
         IParsedDocument? ParsedResult { get; }
 
+        /// <summary>
+        /// <c>true</c> when the node's instantiation resolves into a
+        /// <b>different project</b> (<c>// @project &lt;name&gt;</c>).
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// A cross-project reference points at a module that lives in another
+        /// workspace folder, i.e. outside this project's compile set. Both hosts
+        /// draw such a node differently (the desktop editor's NavigatePanel
+        /// colours the label red, the VS Code tree does the same) so the user can
+        /// tell "this is my design" from "this is borrowed from another project".
+        /// </para>
+        /// <para>
+        /// The decision belongs here rather than in a host: it is a fact about the
+        /// parse result (which project the block was resolved in), and both hosts
+        /// must answer it identically. A node that is not an instance answers
+        /// <c>false</c>.
+        /// </para>
+        /// </remarks>
+        bool IsCrossProject { get; }
+
         /// <summary>This node's children, in display order.</summary>
         IReadOnlyList<IVerilogTreeNode> Children { get; }
     }

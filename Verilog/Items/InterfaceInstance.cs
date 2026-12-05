@@ -45,6 +45,15 @@ namespace SystemVerilogCore.Verilog.Items
         }
 
         public required string SourceName { get; init; }
+
+        /// <summary>
+        /// The project that declares the instantiated interface. Interface
+        /// instantiations have no <c>// @project</c> form, so this is always the
+        /// instance's own project - which is exactly what makes the
+        /// cross-project test in the hierarchy answer "local" for them.
+        /// </summary>
+        public string SourceProjectName => Project.Name;
+
         //        public string? ModPortName { get; set; }
         public required Dictionary<string, Expressions.Expression> ParameterOverrides { get; init; }
         public Dictionary<string, Expressions.Expression> PortConnection { get; set; } = new Dictionary<string, Expressions.Expression>();

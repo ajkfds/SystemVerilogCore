@@ -1,0 +1,696 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+
+namespace SystemVerilogCore.Ui
+{
+    /// <summary>
+    /// One row of a <see cref="UiSelectionForm"/>: a labelled value the user
+    /// accepts, rejects, or leaves as written.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A row is pure data on purpose. The auto-connect form describes a port
+    /// (<c>.clk_i(clk)</c>), the port-connection form describes the same shape for
+    /// a different tool, and a host's own form can describe anything at all - the
+    /// controller only needs a key, a label, the value that is written today and
+    /// the values that could replace it.
+    /// </para>
+    /// </remarks>
+    public sealed class UiSelectionRow
+    {
+        /// <summary>
+        /// Identity of the row inside the form. It is what
+        /// <see cref="UiSelectionForm.Apply"/> receives as the dictionary key, so
+        /// it must be unique within one form (a port name, a field name, ...).
+        /// </summary>
+        public string Key { get; init; } = "";
+
+        /// <summary>
+        /// Text the row is built from: the form renders
+        /// <c>.&lt;Label&gt;(&lt;value&gt;)</c>, which is what both the
+        /// auto-connect window and the desktop port form show.
+        /// </summary>
+        public string Label { get; init; } = "";
+
+        /// <summary>
+        /// Direction / type shown in its own column (<c>input</c>,
+        /// <c>output</c>, ...), or null for a form without that column.
+        /// </summary>
+        public string? Direction { get; init; }
+
+        /// <summary>
+        /// Group name (the editor's <c>// @group</c> annotation). The form prints
+        /// a comment row whenever it changes, exactly like the desktop window.
+        /// </summary>
+        public string? Group { get; init; }
+
+        /// <summary>
+        /// The value written today, or null when nothing is written yet.
+        /// </summary>
+        public string? CurrentValue { get; init; }
+
+        /// <summary>
+        /// Values the user may pick from, best match first. The first one is what
+        /// "accept" writes.
+        /// </summary>
+        public IReadOnlyList<string> Candidates { get; init; } = Array.Empty<string>();
+
+        /// <summary>
+        /// <c>true</c> when <see cref="CurrentValue"/> is not a plain value the
+        /// candidates can reproduce (a bit select <c>AAA[2:1]</c>, a
+        /// concatenation, <c>~x</c>, ...).
+        /// </summary>
+        /// <remarks>
+        /// The candidates are whole names, so replacing such a value with
+        /// <c>Candidates[0]</c> would silently drop the select. "Accept" on an
+        /// untouched row therefore means "keep what is written".
+        /// </remarks>
+        public bool KeepsExistingValue { get; init; }
+    }
+
+    /// <summary>
+    /// What applying a <see cref="UiSelectionForm"/> produced: the text that
+    /// replaces a document range.
+    /// </summary>
+    public sealed class UiSelectionApplyResult
+    {
+        /// <summary>Document offset where the replacement starts.</summary>
+        public int Start { get; init; }
+
+        /// <summary>Document offset where the replacement ends (exclusive).</summary>
+        public int End { get; init; }
+
+        /// <summary>The text that replaces the range.</summary>
+        public string NewText { get; init; } = "";
+
+        /// <summary>
+        /// Why the form could not be applied, when the caller can explain it.
+        /// Null means "no explanation available" and the controller uses its own
+        /// wording.
+        /// </summary>
+        public string? Message { get; init; }
+    }
+
+    /// <summary>
+    /// A form described as rows plus one apply callback, rendered by
+    /// <see cref="UiSelectionFormController"/>.
+    ///
+    /// <para>
+    /// <b>Why this is not the auto-connect form.</b> The auto-connect form used to
+    /// be the only <see cref="IUiController"/> implementation, and its whole
+    /// interaction model (accept / reject / keep, arrow keys, the selection) was
+    /// written into it. That made the model unusable for any other snippet, so
+    /// every new "let the user pick a value per row" tool would have copied it.
+    /// This type is that model as data: a caller describes its rows and how to
+    /// apply them, and gets the same keyboard behaviour, the same states and the
+    /// same wire shape for free.
+    /// </para>
+    ///
+    /// <para>
+    /// Nothing here knows about ports, instantiations or the parser, so a host
+    /// (the desktop editor, the wrapper's C#, a future snippet) can describe a
+    /// form without touching the controller.
+    /// </para>
+    /// </summary>
+    public sealed class UiSelectionForm
+    {
+        /// <summary>Heading (the module + instance, or whatever the form is about).</summary>
+        public string Title { get; init; } = "";
+
+        /// <summary>One line of instructions under the heading.</summary>
+        public string? Subtitle { get; init; }
+
+        /// <summary>
+        /// Text shown instead of the rows when there are none (why the form is
+        /// empty). Null falls back to a generic sentence.
+        /// </summary>
+        public string? EmptyMessage { get; init; }
+
+        /// <summary>The rows, in display order.</summary>
+        public IReadOnlyList<UiSelectionRow> Rows { get; init; } = Array.Empty<UiSelectionRow>();
+
+        /// <summary>Caption of the apply button.</summary>
+        public string ApplyLabel { get; init; } = "Apply (Enter)";
+
+        /// <summary>Caption of the cancel button.</summary>
+        public string CancelLabel { get; init; } = "Cancel (Esc)";
+
+        /// <summary>
+        /// Reported when the form is applied after the document changed so much
+        /// that the target is gone.
+        /// </summary>
+        public string StaleMessage { get; init; } = "the target is no longer at the caret; reopen the form";
+
+        /// <summary>
+        /// Builds the replacement for <paramref name="index"/> from the chosen
+        /// values, or null when the text cannot be rebuilt.
+        /// </summary>
+        /// <remarks>
+        /// <paramref name="selections"/> maps a <see cref="UiSelectionRow.Key"/> to
+        /// the value to write; a key mapped to null / "" means "leave it out".
+        /// </remarks>
+        public Func<int, IReadOnlyDictionary<string, string?>, UiSelectionApplyResult?>? Apply { get; init; }
+    }
+
+    /// <summary>
+    /// The generic "one row per value, accept / reject / apply" form.
+    ///
+    /// <para>
+    /// <b>What this reproduces.</b> The desktop editor's
+    /// <c>AutoConnectWindow</c> drives its list with the keyboard only (Up / Down
+    /// move, Left or Space accept, Right reject, Enter apply, Escape cancel).
+    /// That model is implemented once, here, so every host and every tool behaves
+    /// identically; the mouse handlers a webview offers are just another way to
+    /// fire the same node ids.
+    /// </para>
+    ///
+    /// <para>
+    /// <b>Indices.</b> The form keeps the document offset it was opened at and
+    /// re-resolves the target on every apply. The document can be edited while
+    /// the panel is open, and an offset that no longer lands on the same
+    /// construct must not silently rewrite a different one - the controller
+    /// reports that instead.
+    /// </para>
+    /// </summary>
+    public sealed class UiSelectionFormController : IUiController
+    {
+        /// <summary>Node id of the whole-form keyboard sink.</summary>
+        public const string RootNodeId = "root";
+
+        private const string AcceptHandler = "accept";
+        private const string RejectHandler = "reject";
+        private const string ApplyHandler = "apply";
+        private const string CancelHandler = "cancel";
+        private const string SelectPrefix = "select:";
+
+        private readonly UiSelectionForm _form;
+        private readonly Func<int> _resolveIndex;
+
+        private readonly List<Row> _rows = new();
+        private int _selected;
+        private bool _closed;
+
+        /// <summary>One row: the immutable description plus the chosen value.</summary>
+        private sealed class Row
+        {
+            public UiSelectionRow Row_ { get; init; } = new();
+
+            /// <summary>
+            /// The value that will be written for this row. Initialised from the
+            /// existing value, exactly like the desktop window's
+            /// <c>ConnectionItem.target</c>.
+            /// </summary>
+            public string? Result { get; set; }
+        }
+
+        /// <summary>Builds the controller for <paramref name="form"/>.</summary>
+        /// <param name="form">The rows and how to apply them.</param>
+        /// <param name="resolveIndex">
+        /// Returns the current document offset of the target, or a negative value
+        /// when it is gone. Usually the caret position, or the construct's own
+        /// start offset. Null keeps the offset the form was built at (which is
+        /// only correct for a form that does not edit a document).
+        /// </param>
+        public UiSelectionFormController(UiSelectionForm form, Func<int>? resolveIndex = null)
+        {
+            _form = form ?? throw new ArgumentNullException(nameof(form));
+            _resolveIndex = resolveIndex ?? (() => 0);
+
+            foreach (UiSelectionRow row in form.Rows)
+            {
+                _rows.Add(new Row { Row_ = row, Result = row.CurrentValue });
+            }
+        }
+
+        /// <summary>Number of rows (0 when there is nothing to decide).</summary>
+        public int RowCount => _rows.Count;
+
+        /// <summary>The row the keyboard is on.</summary>
+        public int SelectedIndex => _selected;
+
+        /// <summary>
+        /// The value currently chosen for a row, for tests and for the host's
+        /// diagnostics. Null means "leave it out".
+        /// </summary>
+        public string? GetResult(string key)
+        {
+            foreach (Row row in _rows)
+            {
+                if (string.Equals(row.Row_.Key, key, StringComparison.Ordinal))
+                {
+                    return row.Result;
+                }
+            }
+            return null;
+        }
+
+        // ------------------------------------------------------------------
+        // IUiController
+        // ------------------------------------------------------------------
+
+        /// <inheritdoc/>
+        public UiNode Build()
+        {
+            UiStack root = new() { Id = RootNodeId, Gap = 8 };
+
+            root.Children.Add(new UiText
+            {
+                Id = "title",
+                Text = _form.Title,
+                Kind = UiTextKind.Monospace,
+                Style = UiStyle.Default,
+            });
+
+            if (_rows.Count == 0)
+            {
+                root.Children.Add(new UiText
+                {
+                    Id = "empty",
+                    Text = _form.EmptyMessage ?? "nothing to decide here",
+                    Kind = UiTextKind.Muted,
+                });
+
+                UiStack onlyCancel = new() { Horizontal = true, Gap = 8 };
+                onlyCancel.Children.Add(new UiButton
+                {
+                    Id = CancelHandler,
+                    Label = "Close",
+                    OnClick = CancelHandler,
+                    Style = UiStyle.Secondary,
+                });
+                root.Children.Add(onlyCancel);
+                return root;
+            }
+
+            if (!string.IsNullOrEmpty(_form.Subtitle))
+            {
+                root.Children.Add(new UiText
+                {
+                    Id = "sub",
+                    Text = _form.Subtitle!,
+                    Kind = UiTextKind.Muted,
+                });
+            }
+
+            root.Children.Add(BuildHeader());
+
+            UiStack rows = new() { Id = "rows", Gap = 1 };
+            string? lastGroup = null;
+            for (int i = 0; i < _rows.Count; i++)
+            {
+                Row row = _rows[i];
+
+                // Group annotations become comment rows, like the desktop window.
+                // They are not selectable, so Up / Down always lands on a value.
+                if (!string.IsNullOrEmpty(row.Row_.Group)
+                    && !string.Equals(row.Row_.Group, lastGroup, StringComparison.Ordinal))
+                {
+                    lastGroup = row.Row_.Group;
+                    rows.Children.Add(new UiText
+                    {
+                        Id = "group:" + i,
+                        Text = "// " + row.Row_.Group,
+                        Kind = UiTextKind.Muted,
+                        Style = UiStyle.Muted,
+                    });
+                }
+
+                rows.Children.Add(BuildRow(i, row));
+            }
+            root.Children.Add(rows);
+
+            root.Children.Add(new UiText
+            {
+                Id = "hint",
+                Text = "\u2191/\u2193 move  \u00b7  \u2190 / Space accept  \u00b7  "
+                     + "\u2192 reject  \u00b7  Enter apply  \u00b7  Esc cancel",
+                Kind = UiTextKind.Muted,
+            });
+
+            UiStack buttons = new() { Horizontal = true, Gap = 8 };
+            buttons.Children.Add(new UiButton
+            {
+                Id = ApplyHandler,
+                Label = _form.ApplyLabel,
+                OnClick = ApplyHandler,
+                Style = UiStyle.Primary,
+            });
+            buttons.Children.Add(new UiButton
+            {
+                Id = CancelHandler,
+                Label = _form.CancelLabel,
+                OnClick = CancelHandler,
+                Style = UiStyle.Secondary,
+            });
+            root.Children.Add(buttons);
+
+            return root;
+        }
+
+        /// <inheritdoc/>
+        public UiActionResult Handle(UiEvent uiEvent)
+        {
+            if (uiEvent == null) return UiActionResult.WithTree(Build());
+            if (_closed) return UiActionResult.WithTree(Build());
+
+            try
+            {
+                return uiEvent.Kind switch
+                {
+                    "key" => HandleKey(uiEvent.Key),
+                    "click" => HandleClick(uiEvent.NodeId),
+                    "close" => Close(),
+                    _ => UiActionResult.WithTree(Build()),
+                };
+            }
+            catch (Exception)
+            {
+                // A server-described form must never take the language server
+                // down: an unexpected event simply leaves the tree as it is.
+                return UiActionResult.WithTree(Build());
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Rendering helpers
+        // ------------------------------------------------------------------
+
+        private static UiNode BuildHeader()
+        {
+            UiStack header = new() { Id = "header", Horizontal = true, Gap = 8 };
+            header.Children.Add(new UiText
+            {
+                Text = "Dir",
+                Kind = UiTextKind.Muted,
+                Style = UiStyle.Muted,
+            });
+            header.Children.Add(new UiText
+            {
+                Text = "Value (result) \u2192 candidate",
+                Kind = UiTextKind.Muted,
+                Style = UiStyle.Muted,
+            });
+            return header;
+        }
+
+        private UiNode BuildRow(int index, Row row)
+        {
+            UiSelectionRow source = row.Row_;
+            UiState state = StateOf(source.CurrentValue, row.Result);
+            string best = source.Candidates.Count > 0 ? source.Candidates[0] : string.Empty;
+            string result = row.Result ?? string.Empty;
+
+            // The row reads like the desktop window's ConnectionItem:
+            //   .port( <the value that will be written> )   -> <best candidate>
+            // The arrow only appears when the candidate differs from the result,
+            // so a settled row does not repeat the same name twice.
+            StringBuilder expression = new();
+            expression.Append('.').Append(source.Label).Append('(').Append(result).Append(')');
+            if (source.KeepsExistingValue && result.Length > 0)
+            {
+                expression.Append(" (kept as written)");
+            }
+            else if (best.Length > 0 && !string.Equals(best, result, StringComparison.Ordinal))
+            {
+                expression.Append(" \u2192 ").Append(best);
+                if (source.Candidates.Count > 1)
+                {
+                    expression.Append(" +").Append(source.Candidates.Count - 1);
+                }
+            }
+
+            UiStack line = new()
+            {
+                Id = SelectPrefix + index,
+                Horizontal = true,
+                Gap = 8,
+                State = state,
+                Style = index == _selected ? UiStyle.Selected : UiStyle.Default,
+                OnClick = SelectPrefix + index,
+            };
+
+            line.Children.Add(new UiText
+            {
+                Id = "marker:" + index,
+                Text = index == _selected ? "\u25b6" : string.Empty,
+                Kind = UiTextKind.Muted,
+                Style = UiStyle.Muted,
+            });
+            line.Children.Add(new UiText
+            {
+                Id = "dir:" + index,
+                Text = source.Direction ?? string.Empty,
+                Kind = UiTextKind.Muted,
+                Style = UiStyle.Muted,
+            });
+            line.Children.Add(new UiText
+            {
+                Id = "expr:" + index,
+                Text = expression.ToString(),
+                Kind = UiTextKind.Monospace,
+                State = state,
+            });
+            line.Children.Add(new UiText
+            {
+                Id = "state:" + index,
+                Text = StateGlyph(state),
+                State = state,
+                Kind = state switch
+                {
+                    UiState.Accepted => UiTextKind.Success,
+                    UiState.Rejected => UiTextKind.Error,
+                    _ => UiTextKind.Muted,
+                },
+            });
+            line.Children.Add(new UiButton
+            {
+                Id = AcceptHandler + ":" + index,
+                Label = "\u2713",
+                OnClick = AcceptHandler + ":" + index,
+                Tooltip = "Accept (Left / Space)",
+                Enabled = source.Candidates.Count > 0 || source.KeepsExistingValue,
+            });
+            line.Children.Add(new UiButton
+            {
+                Id = RejectHandler + ":" + index,
+                Label = "\u2717",
+                OnClick = RejectHandler + ":" + index,
+                Tooltip = "Reject (Right)",
+            });
+
+            return line;
+        }
+
+        /// <summary>
+        /// The glyph for a row state. Purely presentational, but kept next to the
+        /// state itself so the two hosts cannot disagree.
+        /// </summary>
+        public static string StateGlyph(UiState state) => state switch
+        {
+            UiState.Accepted => "\u2713",   // picked a candidate that is not written yet
+            UiState.Kept => "=",            // already written, nothing to change
+            UiState.Rejected => "\u2717",   // the row is left out
+            UiState.Empty => "\u00b7",      // nothing written and no candidate
+            _ => string.Empty,
+        };
+
+        /// <summary>
+        /// The state of a row: the decision the webview used to derive in
+        /// <c>stateOf()</c>.
+        /// </summary>
+        public static UiState StateOf(string? currentValue, string? result)
+        {
+            if (result == null) return string.IsNullOrEmpty(currentValue) ? UiState.Empty : UiState.Rejected;
+            if (!string.IsNullOrEmpty(currentValue)
+                && string.Equals(currentValue, result, StringComparison.Ordinal))
+            {
+                return UiState.Kept;
+            }
+            return UiState.Accepted;
+        }
+
+        // ------------------------------------------------------------------
+        // Interaction
+        // ------------------------------------------------------------------
+
+        private UiActionResult HandleKey(string? key)
+        {
+            switch (key)
+            {
+                case "ArrowDown":
+                    return Move(1);
+                case "ArrowUp":
+                    return Move(-1);
+                case "ArrowLeft":
+                case " ":
+                case "Spacebar":
+                    return Accept(_selected);
+                case "ArrowRight":
+                    return Reject(_selected);
+                case "Enter":
+                    return Apply();
+                case "Escape":
+                    return Close();
+                default:
+                    return UiActionResult.WithTree(Build());
+            }
+        }
+
+        private UiActionResult HandleClick(string? nodeId)
+        {
+            if (string.IsNullOrEmpty(nodeId)) return UiActionResult.WithTree(Build());
+
+            if (nodeId.StartsWith(SelectPrefix, StringComparison.Ordinal))
+            {
+                if (int.TryParse(nodeId.AsSpan(SelectPrefix.Length), out int index))
+                {
+                    return Select(index);
+                }
+                return UiActionResult.WithTree(Build());
+            }
+
+            switch (nodeId)
+            {
+                case ApplyHandler:
+                    return Apply();
+                case CancelHandler:
+                    return Close();
+            }
+
+            // Row buttons carry their row index: "accept:3" / "reject:3".
+            int separator = nodeId.LastIndexOf(':');
+            if (separator > 0 && int.TryParse(nodeId.AsSpan(separator + 1), out int rowIndex))
+            {
+                string handler = nodeId.Substring(0, separator);
+                if (handler == AcceptHandler) return Accept(rowIndex);
+                if (handler == RejectHandler) return Reject(rowIndex);
+            }
+
+            return UiActionResult.WithTree(Build());
+        }
+
+        private UiActionResult Move(int delta)
+        {
+            int next = _selected + delta;
+            // Clamped at both ends, like the desktop moveUpWard / moveDownWard.
+            if (next >= 0 && next < _rows.Count) _selected = next;
+            return UiActionResult.WithTree(Build());
+        }
+
+        private UiActionResult Select(int index)
+        {
+            if (index >= 0 && index < _rows.Count) _selected = index;
+            return UiActionResult.WithTree(Build());
+        }
+
+        private UiActionResult Accept(int index)
+        {
+            if (index < 0 || index >= _rows.Count) return UiActionResult.WithTree(Build());
+            Row row = _rows[index];
+
+            if (row.Row_.KeepsExistingValue)
+            {
+                // The candidates are whole names; "accept" on a row that keeps an
+                // expression must not replace the select.
+                row.Result = row.Row_.CurrentValue;
+            }
+            else if (row.Row_.Candidates.Count > 0)
+            {
+                row.Result = row.Row_.Candidates[0];
+            }
+            // With no candidate the row keeps its current state (the desktop
+            // ConnectionItem.Accept() does the same).
+
+            return AdvanceAndRender(index);
+        }
+
+        private UiActionResult Reject(int index)
+        {
+            if (index < 0 || index >= _rows.Count) return UiActionResult.WithTree(Build());
+            _rows[index].Result = null;
+            return AdvanceAndRender(index);
+        }
+
+        /// <summary>
+        /// Moves to the next row after a per-row decision (the desktop window's
+        /// <c>moveDownWard()</c> after accept / reject).
+        /// </summary>
+        private UiActionResult AdvanceAndRender(int index)
+        {
+            if (index == _selected && _selected < _rows.Count - 1) _selected++;
+            return UiActionResult.WithTree(Build());
+        }
+
+        private UiActionResult Apply()
+        {
+            if (_rows.Count == 0) return Close();
+
+            if (_form.Apply == null)
+            {
+                return UiActionResult.WithTree(BuildWithMessage("this form cannot be applied"));
+            }
+
+            int index = _resolveIndex();
+            if (index < 0)
+            {
+                return UiActionResult.WithTree(BuildWithMessage(_form.StaleMessage));
+            }
+
+            Dictionary<string, string?> selections = new(StringComparer.Ordinal);
+            foreach (Row row in _rows)
+            {
+                selections[row.Row_.Key] = row.Result;
+            }
+
+            UiSelectionApplyResult? applied;
+            try
+            {
+                applied = _form.Apply(index, selections);
+            }
+            catch (Exception)
+            {
+                // A caller's apply callback must not take the server down.
+                applied = null;
+            }
+
+            if (applied == null)
+            {
+                return UiActionResult.WithTree(BuildWithMessage("the text could not be rebuilt"));
+            }
+
+            _closed = true;
+            UiActionResult result = UiActionResult.Close();
+            result.HostActions.Insert(0, new HostAction
+            {
+                Kind = "applyTextEdits",
+                Edits = new List<HostTextEdit>
+                {
+                    new() { Start = applied.Start, End = applied.End, NewText = applied.NewText },
+                },
+            });
+            return result;
+        }
+
+        private UiActionResult Close()
+        {
+            _closed = true;
+            return UiActionResult.Close();
+        }
+
+        private UiNode BuildWithMessage(string message)
+        {
+            UiNode tree = Build();
+            if (tree is UiStack stack)
+            {
+                stack.Children.Insert(0, new UiText
+                {
+                    Id = "error",
+                    Text = message,
+                    Kind = UiTextKind.Error,
+                });
+            }
+            return tree;
+        }
+    }
+}
