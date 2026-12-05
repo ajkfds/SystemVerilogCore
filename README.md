@@ -1,100 +1,95 @@
 # SystemVerilogCore
 
-UI-agnostic interface definitions for the SystemVerilog language tooling.
+UI-agnostic data, rules and parser for SystemVerilog.
 
-This assembly is the *seam* between the parsing/symbol-resolution
-implementation (currently the `CodeEditor2VerilogPlugin` plugin) and the
-LSP server (and any other tool that wants to consume SystemVerilog
-semantics without taking a dependency on Avalonia or the rest of the
-editor).
+**This assembly is the data layer.** It owns the item tree, the parser, the
+update rules and the single definition of everything both hosts show (menus,
+snippet text, forms). It is the seam that lets a host consume SystemVerilog
+semantics without taking a dependency on a UI toolkit.
+
+> **Design rule (do not break it):** the data lives here. A host reads it and
+> renders it; a host never keeps a second copy of the tree, the parse result or
+> a buffer. The language server is the reference host; the desktop editor is a
+> second host in another repository and follows the same access shape.
 
 ## Layout
 
 | Namespace | Purpose |
 |-----------|---------|
-| `SystemVerilogCore`             | Top-level `ISystemVerilogCore` and `ISystemVerilogProject` entry points. |
-| `SystemVerilogCore.Documents`   | `ISystemVerilogFile`, `ISystemVerilogDocument`, `ISystemVerilogBuildingBlock`, `ISystemVerilogNamedElement`, `ISystemVerilogCodeDocument`, `HoverContent`, `IHoverContentProvider`, and the `SystemVerilogRange` / `SystemVerilogPosition` value types. |
-| `SystemVerilogCore.Diagnostics` | `ISystemVerilogDiagnostic` and the `SystemVerilogSeverity` enum. |
+| `SystemVerilogCore` | `ISystemVerilogCore` / `ISystemVerilogProject` entry points. |
+| `SystemVerilogCore.Data` | **The item tree**: `VerilogItem`, `VerilogInstanceItem`, `VerilogItemProject`, `VerilogItemFactory`, `VerilogTreeUpdater`. This is what the RTL Hierarchy renders. |
+| `SystemVerilogCore.Tree` | `IVerilogTreeNode`, `VerilogTreeBuilder` - the shape the hierarchy builder walks. |
+| `SystemVerilogCore.Parsing` | `ParseEngine`, `VerilogParser`, `IParsedDocument`, `VerilogParseMode`. UI-free: the LSP host parses through this. |
+| `SystemVerilogCore.Documents` | `ISystemVerilogFile`, `ISystemVerilogDocument`, `ISystemVerilogBuildingBlock`, `ISystemVerilogNamedElement`, `ISystemVerilogCodeDocument`, `HoverContent`, `IHoverContentProvider`, `SystemVerilogRange` / `SystemVerilogPosition`. |
+| `SystemVerilogCore.Diagnostics` | `ISystemVerilogDiagnostic`, `SystemVerilogSeverity`, `DiagnosticCodeMap`. |
+| `SystemVerilogCore.Menus` | `HierarchyMenuCatalog` (the node menu, as data), `NavigateNodeMenuBuilder`, `HierarchyMenuManifest` (writes `package.json`), `BadgeIconGenerator`. |
+| `SystemVerilogCore.Snippets` | `SnippetProvider`, `ToolMenuCatalog` / `ToolMenuBuilder`, and the snippet builders. **The text is generated here**, for both hosts. |
+| `SystemVerilogCore.Ui` | `UiNode` (`UiStack` / `UiText` / `UiButton` / `UiDivider`), `UiEvent`, `UiActionResult` - the vocabulary for server-described forms. |
+| `SystemVerilogCore.AutoConnect` | `AutoConnectFormController` / `AutoConnectModel` - the auto-connect form, including **what "accept" means**. |
+| `SystemVerilogCore.Completion` | Completion / signature help / formatting providers. |
+| `SystemVerilogCore.Projects` | `IVerilogProject`, `IVerilogProjectSettings`, `IVerilogItemList`. |
+| `SystemVerilogCore.Verilog.*` | The syntax tree: building blocks, items, statements, expressions, data objects, data types, properties, sequences, assertions, coverage. |
 
 The interfaces deliberately do **not** expose:
 
 - `Avalonia.*` or any other UI type
-- `AvaloniaEdit.*` (the editor's `TextDocument` is hidden behind
+- `AvaloniaEdit.*` (a host's text document is hidden behind
   `ISystemVerilogCodeDocument`)
-- The plugin's `pluginVerilog.*` types
-- JSON serialisation attributes
+- JSON serialisation attributes on the contract types (the `Ui` / menu DTOs do
+  carry them, because they cross the LSP boundary)
+- A `Dispatcher`: a change is announced (`VerilogItem.PresentationChanged`) and
+  the subscriber decides how to surface it
 
-## How the seam is wired today
+## Package references
+
+`YamlDotNet` only (the parser reads and writes `.rule.yaml` severity settings).
+It is plain managed code with no UI dependency.
+
+**No UI package references, on purpose.** This assembly must stay free of
+Avalonia (and any other UI stack) so the language server can be hosted in a plain
+process and shipped in a ~100 MB bundle. It once referenced
+`AvaloniaUI.DiagnosticsSupport` while containing no Avalonia code at all, which
+dragged the whole Avalonia dependency graph into the bundled server.
+
+## How the seam is wired
 
 ```
-                          SystemVerilogLanguageServer
-                                   │
-                                   │  depends on
-                                   ▼
-                            SystemVerilogCore  (this assembly)
-                                   ▲
-                                   │  implemented by
-                                   │
-                       SystemVerilogLanguageServer.Server
-                            InMemorySystemVerilogCore
-                                   │
-                                   │  drives the real parser via
-                                   ▼
-                       CodeEditor2VerilogPlugin
-                         (CoreBridge/ParseEngine)
+                    SystemVerilogLanguageServer        (reference host)
+                                  │
+                                  │  reads
+                                  ▼
+                          SystemVerilogCore  (this assembly)
+                                  ▲
+                                  │  parses through
+                                  │
+                    Parsing.ParseEngine  (UI-free)
 ```
 
-* `SystemVerilogLanguageServer` is the **only** consumer of this
-  assembly. It implements the interfaces in
-  `Server/InMemorySystemVerilogCore.cs` and drives the real plugin parser
-  through `pluginVerilog.CoreBridge.ParseEngine`, which is UI-free.
-* `CodeEditor2VerilogPlugin` does **not** reference this assembly. It
-  exposes parser-facing, UI-free helpers (`ParseEngine`,
-  `CompletionAdapter`, `SnippetAdapter`, `AutoConnectAdapter`, ...) that
-  return its own DTOs. The desktop editor and the language server both
-  call those helpers, but neither the plugin nor the desktop editor
-  depends on the LSP contract types.
-* This assembly has **no package references**: it must stay free of
-  Avalonia (and any other UI stack) so the server can be hosted in a
-  plain process.
+- The language server implements `ISystemVerilogCore` in its own
+  `Server/InMemorySystemVerilogCore.cs` and parses through
+  `SystemVerilogCore.Parsing.ParseEngine`. It keeps only the text the client sent.
+- **No host keeps its own parse result.** The parse result is a
+  `ParsedDocument` inside the item tree here.
+- There is exactly **one** implementation of the seam. An earlier adapter stack
+  in the desktop plugin (which implemented these interfaces for the editor) was
+  unreachable - the only entry point wrapped a project that nothing read - and
+  was deleted. `HoverContent` / `IHoverContentProvider` remain as the extension
+  point for a host that knows more than the default.
 
-> **History.** The plugin used to carry an adapter stack
-> (`VerilogSystemVerilogCore`, `SystemVerilogProjectAdapter`,
-> `SystemVerilogFileAdapter`, `SystemVerilogDocumentAdapter`,
-> `BuildingBlockAdapter`, `NamedElementAdapter`, `SymbolResolver`,
-> `PluginHoverContentProvider`) that implemented these interfaces for the
-> desktop side. It was unreachable: the only entry point wrapped a
-> `Project` and nothing ever read the result, and the language server
-> never used it (it builds its own `InMemory*` model from `ParseEngine`).
-> That stack has been deleted so there is exactly one implementation of
-> this seam. `HoverContent` / `IHoverContentProvider` remain as an
-> extension point for the server.
+## Thread freedom
 
-## Status
-
-The SystemVerilogCore seam is fully wired on the plugin side. The
-following methods produce real data when a parser-backed project is
-passed to the language server:
-
-| Surface                       | Status | Notes |
-|-------------------------------|--------|-------|
-| `ISystemVerilogProject.Files`                | ✅ | enumerates Verilog/SystemVerilog files in the project |
-| `ISystemVerilogProject.FindFile`            | ✅ | locates a file by id |
-| `ISystemVerilogProject.GetDocumentAsync`    | ✅ | returns the cached `ParsedDocument` (with diagnostics) |
-| `ISystemVerilogProject.FindDefinitionAsync` | ✅ | local resolution + cross-file via `ProjectProperty.DefinitionNameSpace` / `PackageNameSpace` |
-| `ISystemVerilogProject.FindReferencesAsync` | ✅ | `DataObject` declarations return the full `UsedReferences` / `AssignedReferences` list; cross-file declarations return the declaration only |
-| `ISystemVerilogDocument.Diagnostics`        | ✅ | `Code` field populated by `DiagnosticCodeMap` (e.g. `verilog/undriven`) |
-| `ISystemVerilogDocument.FindElementAt`      | ✅ | walks the namespace tree to return the deepest element that contains the index |
-| `ISystemVerilogDocument.Root`               | ✅ | built from `ParsedDocument.Root` |
-| `ISystemVerilogBuildingBlock.Members`       | ✅ | adapted from `NameSpace.NamedElements` |
-| `ISystemVerilogBuildingBlock.BuildingBlocks`| ✅ | adapted from `BuildingBlock.BuildingBlocks` |
-| `HoverContent.Build` / `IHoverContentProvider` | ✅ | markdown signatures + custom plugin extension point (data type, bit width, port direction, port list) |
+- The tree and the parse results are readable and updatable from **any thread**.
+  The UI thread is never required.
+- A change is **announced only** (`VerilogItem.PresentationChanged`). How to
+  surface it belongs to the subscriber.
+- Nothing here references a dispatcher or a UI type. If you feel the need to,
+  the design is being violated: put the decision in the data, the rendering in
+  the host.
 
 ## Extending hover
 
-Hosts that have richer information than the default `HoverContent`
-provider (for example, a plugin that knows an element's data type) can
-install a custom `IHoverContentProvider` once at startup:
+A host that knows more about an element (its data type, bit width, port
+direction, ...) can install a provider once at startup:
 
 ```csharp
 SystemVerilogCore.Documents.HoverContent.RegisterProvider(
@@ -102,26 +97,46 @@ SystemVerilogCore.Documents.HoverContent.RegisterProvider(
 ```
 
 The default `HoverContent` output is already a complete markdown block
-(signature + defining file). Hosts that know more about an element can
-install a provider once at startup; `SystemVerilogLanguageServer` does
-not currently install one, so it serves the default text.
+(signature + defining file).
 
 ## Diagnostic codes
 
-`SystemVerilogCore.Documents.SystemVerilogRange` is the source of truth
-for source ranges. The diagnostic `Code` field is a free-form string;
-the plugin-side `DiagnosticCodeMap` produces stable, slugified values
-such as:
+`SystemVerilogCore.Documents.SystemVerilogRange` is the source of truth for
+source ranges. The diagnostic `Code` field is a free-form string;
+`DiagnosticCodeMap` produces stable, slugified values such as:
 
-| Text contains          | Code                              |
-|------------------------|-----------------------------------|
-| `undriven`             | `verilog/undriven`                |
-| `unused`               | `verilog/unused`                  |
-| `not defined here`     | `verilog/undefined`               |
-| `duplicate`            | `verilog/duplicate`               |
-| `implicit net`         | `verilog/implicit-net-declaration`|
-| `bitwidth`             | `verilog/assignment-bitwidth-mismatch` |
-| (other)                | `verilog/<slug-of-text>`          |
+| Text contains | Code |
+|---|---|
+| `undriven` | `verilog/undriven` |
+| `unused` | `verilog/unused` |
+| `not defined here` | `verilog/undefined` |
+| `duplicate` | `verilog/duplicate` |
+| `implicit net` | `verilog/implicit-net-declaration` |
+| `bitwidth` | `verilog/assignment-bitwidth-mismatch` |
+| (other) | `verilog/<slug-of-text>` |
 
-Clients can use these codes for rule suppressions, filter UI, or
-diagnostic grouping.
+Clients can use these codes for rule suppressions, filter UI, or diagnostic
+grouping.
+
+## Single definition, several hosts
+
+Everything both hosts show is defined **once, here**, and each host maps it onto
+its own API:
+
+| Shared thing | Type | How a host consumes it |
+|---|---|---|
+| Node menu rows | `Menus.HierarchyMenuCatalog` | desktop: Avalonia `ContextMenu`; VS Code: generated `package.json` + `rtl/hierarchyMenuInvoke` |
+| `Shift+Space` tool list | `Snippets.ToolMenuCatalog` | desktop: its own flyout; VS Code: `rtl/toolMenu` + QuickPick |
+| Snippet text | `Snippets.*` builders | rendered twice: `snippetText` (VS Code tab stops) and `plainText` (editor highlights) |
+| Auto-connect form | `AutoConnect.AutoConnectFormController` + `Ui.UiNode` | desktop: Avalonia window; VS Code: webview |
+| Message list | the server's `MessageListController` | VS Code: `rtl/ui/open` with `kind: "messages"` |
+| Colour palette | `Documents.VerilogColorPalette` | VS Code: `rtl/theme` + a generated TextMate grammar for hover blocks |
+
+Adding a row, a tool or a form field is a **change here**, never a change in the
+client. That is what keeps the two hosts from drifting apart.
+
+## Building
+
+```
+dotnet build SystemVerilogCore/SystemVerilogCore.csproj -clp:ErrorsOnly
+```
