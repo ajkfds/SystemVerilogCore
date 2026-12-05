@@ -19,7 +19,7 @@ namespace SystemVerilogCore.Ui
     {
         /// <summary>
         /// <c>"applyTextEdits"</c> / <c>"closePanel"</c> / <c>"showMessage"</c> /
-        /// <c>"reveal"</c>.
+        /// <c>"reveal"</c> / <c>"selectHierarchyNode"</c>.
         /// </summary>
         [JsonPropertyName("kind")]
         public string Kind { get; init; } = "";
@@ -56,6 +56,27 @@ namespace SystemVerilogCore.Ui
         /// </summary>
         [JsonPropertyName("severity")]
         public string? Severity { get; init; }
+
+        /// <summary>
+        /// For <c>selectHierarchyNode</c>: the chain of instance names below
+        /// <see cref="Uri"/>, i.e. the node's identity in the RTL Hierarchy.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The pair (<see cref="Uri"/> = the file the chain starts at,
+        /// this list = the names below it) is exactly what
+        /// <c>rtl/hierarchy</c> reports as <c>parentUri</c> /
+        /// <c>instancePathSegments</c>, so the client resolves it against the
+        /// tree it already holds. The server never sends a node index: a sibling
+        /// inserted between two requests would point at a different node.
+        /// </para>
+        /// <para>
+        /// An empty chain addresses the file node itself (a signal declared at
+        /// file / module level has no instance to descend into).
+        /// </para>
+        /// </remarks>
+        [JsonPropertyName("instancePathSegments")]
+        public List<string>? InstancePathSegments { get; init; }
     }
 
     /// <summary>

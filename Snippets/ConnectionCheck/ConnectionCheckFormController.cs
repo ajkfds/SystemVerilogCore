@@ -1,10 +1,259 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
+using SystemVerilogCore.Documents;
+using SystemVerilogCore.Ui;
 
 namespace SystemVerilogCore.Snippets.ConnectionCheck
 {
-    internal class ConnectionCheckFormController
+    /// <summary>
+    /// The Connection Check result as a <see cref="UiSelectionForm"/>.
+    ///
+    /// <para>
+    /// <b>Same form mechanism as auto-connect.</b> The rows, the keyboard model,
+    /// the selection and the wire shape all come from
+    /// <see cref="UiSelectionFormController"/> - exactly the form auto-connect
+    /// uses. What differs is the <b>meaning</b> of a row: an auto-connect row is a
+    /// port to decide (accept / reject), while a Connection Check row is a place
+    /// in the design to jump to. That difference is expressed with the two hooks
+    /// the generic form already offers, so there is no second interaction model:
+    /// </para>
+    ///
+    /// <list type="bullet">
+    /// <item><see cref="UiSelectionForm.RenderRow"/> prints "kind + where" instead
+    /// of <c>.port(value) → candidate</c>;</item>
+    /// <item><see cref="UiSelectionForm.Activate"/> turns a click / Enter into
+    /// host operations (select the RTL Hierarchy node, select the access in the
+    /// editor).</item>
+    /// </list>
+    ///
+    /// <para>
+    /// <b>Two host operations per row.</b> The user asked for both halves: the
+    /// row must select the node in the RTL Hierarchy <b>and</b> select the drive /
+    /// receive site in the editor. The server decides both (the instance path and
+    /// the position come from the parse tree); the host only performs them, which
+    /// is the same split every other server-described form uses.
+    /// </para>
+    /// </summary>
+    public sealed class ConnectionCheckFormController : IUiController
     {
+        /// <summary>Node id of the whole-form keyboard sink.</summary>
+        public const string RootNodeId = UiSelectionFormController.RootNodeId;
+
+        private readonly ConnectionCheckModel _model;
+        private readonly UiSelectionFormController _controller;
+
+        /// <summary>
+        /// Builds the controller for the signal at <paramref name="index"/>.
+        /// </summary>
+        /// <param name="parsedDocument">The file's parse result.</param>
+        /// <param name="index">Document offset of the caret.</param>
+        /// <param name="uriOfFile">
+        /// Maps a source file to the URI the host uses for it. Null means the
+        /// file's own id, which is the URI in the LSP host.
+        /// </param>
+        public ConnectionCheckFormController(
+            Verilog.ParsedDocument parsedDocument,
+            int index,
+            Func<IVerilogSourceFile, string>? uriOfFile = null)
+            : this(ConnectionCheckBuilder.Build(parsedDocument, index, uriOfFile))
+        {
+        }
+
+        /// <summary>Builds the controller from an already computed trace.</summary>
+        public ConnectionCheckFormController(ConnectionCheckModel model)
+        {
+            _model = model ?? throw new ArgumentNullException(nameof(model));
+            _controller = new UiSelectionFormController(ConnectionCheckForm.Describe(_model));
+        }
+
+        /// <summary>The trace behind the form.</summary>
+        public ConnectionCheckModel Model => _model;
+
+        /// <summary>The traced signal, or empty when the caret was not on one.</summary>
+        public string SignalName => _model.SignalName;
+
+        /// <summary>Why the form is empty, or null when it has rows.</summary>
+        public string? Message => _model.Message;
+
+        /// <summary>Number of rows (drivers first, then receivers).</summary>
+        public int RowCount => _controller.RowCount;
+
+        /// <summary>The row the keyboard is on.</summary>
+        public int SelectedIndex => _controller.SelectedIndex;
+
+        /// <summary>
+        /// The endpoint behind a row key, for tests and for the host's
+        /// diagnostics. Null for an unknown key.
+        /// </summary>
+        public ConnectionCheckEndpoint? GetEndpoint(string key) => ConnectionCheckForm.FindEndpoint(_model, key);
+
+        // ------------------------------------------------------------------
+        // IUiController
+        // ------------------------------------------------------------------
+
+        /// <inheritdoc/>
+        public UiNode Build() => _controller.Build();
+
+        /// <inheritdoc/>
+        public UiActionResult Handle(UiEvent uiEvent) => _controller.Handle(uiEvent);
+    }
+
+    /// <summary>
+    /// Describes the Connection Check result as a <see cref="UiSelectionForm"/>
+    /// without wrapping it in a controller.
+    /// </summary>
+    /// <remarks>
+    /// Kept separate for the same reason as
+    /// <see cref="AutoConnect.AutoConnectForm"/>: the LSP handler that answers
+    /// <c>rtl/ui/open</c> builds the controller, but a host that only wants the
+    /// rows (or a test that inspects them) does not have to construct an
+    /// <see cref="IUiController"/>.
+    /// </remarks>
+    public static class ConnectionCheckForm
+    {
+        /// <summary>
+        /// Describes the form for <paramref name="model"/>: one row per driver,
+        /// then one per receiver.
+        /// </summary>
+        public static UiSelectionForm Describe(ConnectionCheckModel model)
+        {
+            if (model == null) throw new ArgumentNullException(nameof(model));
+
+            List<UiSelectionRow> rows = new();
+            foreach (ConnectionCheckEndpoint endpoint in model.Drivers)
+            {
+                rows.Add(ToRow(endpoint, rows.Count));
+            }
+            foreach (ConnectionCheckEndpoint endpoint in model.Receivers)
+            {
+                rows.Add(ToRow(endpoint, rows.Count));
+            }
+
+            return new UiSelectionForm
+            {
+                Title = model.SignalName.Length == 0
+                    ? "Connection Check"
+                    : "Connection Check: " + model.SignalName,
+                Subtitle = model.Drivers.Count + " driver(s), "
+                         + model.Receivers.Count + " receiver(s) - Enter or click to go there.",
+                EmptyMessage = model.Message ?? "nothing drives or reads this signal",
+                Rows = rows,
+                RenderRow = (row, _) => RenderRow(model, row),
+                Activate = (index, _) => Activate(model, index),
+            };
+        }
+
+        /// <summary>
+        /// The endpoint behind a row key. The key is the row index because a
+        /// driver and a receiver can sit at the same position (an <c>inout</c>
+        /// port), so the position itself cannot be the key.
+        /// </summary>
+        public static ConnectionCheckEndpoint? FindEndpoint(ConnectionCheckModel model, string key)
+        {
+            if (model == null) return null;
+            if (!int.TryParse(key, out int index)) return null;
+            if (index < 0) return null;
+
+            if (index < model.Drivers.Count) return model.Drivers[index];
+            index -= model.Drivers.Count;
+            if (index < model.Receivers.Count) return model.Receivers[index];
+            return null;
+        }
+
+        /// <summary>
+        /// One row per endpoint. A row is a destination, not a decision: nothing
+        /// is written, so there is no current value and no candidate to accept.
+        /// </summary>
+        private static UiSelectionRow ToRow(ConnectionCheckEndpoint endpoint, int index) =>
+            new()
+            {
+                Key = index.ToString(),
+                Label = endpoint.Description,
+                CurrentValue = null,
+                Candidates = Array.Empty<string>(),
+            };
+
+        /// <summary>
+        /// The row's text: <c>DRIVER    assign    top.u_mid.u_leaf    mid.sv:42</c>.
+        ///
+        /// <para>
+        /// The kind and the access phrase come first, so the list reads as a trace
+        /// (who drives, who reads), and the location comes last, which is what a
+        /// user scans for after finding the row that matters.
+        /// </para>
+        /// </summary>
+        private static string RenderRow(ConnectionCheckModel model, UiSelectionRow row)
+        {
+            ConnectionCheckEndpoint? endpoint = FindEndpoint(model, row.Key);
+            if (endpoint == null) return row.Label;
+
+            StringBuilder sb = new();
+            sb.Append(endpoint.IsDriver ? "DRIVER    " : "RECEIVER  ");
+            sb.Append(endpoint.Description);
+
+            // The instance path says WHICH instance the access belongs to; the
+            // file:line says where it is written. Both are needed: several
+            // instances share one source file.
+            sb.Append("  ").Append(
+                endpoint.InstancePath.Length > 0 ? endpoint.InstancePath : "(top level)");
+
+            if (endpoint.FileName.Length > 0)
+            {
+                sb.Append("  ").Append(endpoint.FileName)
+                  .Append(':').Append(endpoint.Line + 1);
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// The host operations for a row: select the node in the RTL Hierarchy,
+        /// then select the drive / receive site in the editor.
+        /// </summary>
+        /// <remarks>
+        /// Both are needed and neither implies the other: the hierarchy node
+        /// identifies <b>which instance</b> the access belongs to (several
+        /// instances share one source file), and the position identifies the
+        /// <b>access</b> inside it (a module can drive a signal from many places).
+        /// </remarks>
+        private static IReadOnlyList<HostAction> Activate(ConnectionCheckModel model, int index)
+        {
+            if (index < 0) return Array.Empty<HostAction>();
+
+            ConnectionCheckEndpoint? endpoint;
+            if (index < model.Drivers.Count)
+            {
+                endpoint = model.Drivers[index];
+            }
+            else
+            {
+                int receiverIndex = index - model.Drivers.Count;
+                if (receiverIndex >= model.Receivers.Count) return Array.Empty<HostAction>();
+                endpoint = model.Receivers[receiverIndex];
+            }
+
+            List<HostAction> actions = new(2);
+
+            // 1. Select the RTL Hierarchy node the access belongs to. The pair
+            //    (base file, instance path) is the tree's own addressing scheme,
+            //    so the host resolves it against the tree it already holds.
+            actions.Add(new HostAction
+            {
+                Kind = "selectHierarchyNode",
+                Uri = endpoint.BaseUri ?? endpoint.Uri,
+                InstancePathSegments = new List<string>(endpoint.InstancePathSegments),
+            });
+
+            // 2. Select the access itself (the drive / receive site).
+            actions.Add(new HostAction
+            {
+                Kind = "reveal",
+                Uri = endpoint.Uri,
+                Line = endpoint.Line,
+                Character = endpoint.Character,
+            });
+
+            return actions;
+        }
     }
 }

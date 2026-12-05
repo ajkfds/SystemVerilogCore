@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace SystemVerilogCore.AutoConnect
+namespace SystemVerilogCore.Snippets.AutoConnect
 {
     /// <summary>
     /// UI-free auto-connect form builder.
@@ -23,10 +23,11 @@ namespace SystemVerilogCore.AutoConnect
     /// </para>
     ///
     /// <para>
-    /// <b>Why this lives here.</b> It used to sit in the editor plugin
-    /// (<c>pluginVerilog.CoreBridge.AutoConnectAdapter</c>), so the language
-    /// server had to reference the editor stack to build the form. The rule only
-    /// reads the parse tree, so it moves with the model.
+    /// <b>Why this lives under <c>Snippets</c>.</b> Auto-connect is one of the
+    /// editor's tools and every other tool lives in
+    /// <see cref="SystemVerilogCore.Snippets"/>. The rule only reads the parse
+    /// tree, so it needs no host type; the namespace was the only thing that made
+    /// it look like a separate subsystem.
     /// </para>
     /// </summary>
     public static class AutoConnectBuilder

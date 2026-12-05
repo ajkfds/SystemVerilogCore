@@ -55,7 +55,16 @@ namespace SystemVerilogCore.Snippets
             /// <summary>Generate a modport from the enclosing interface.</summary>
             public const string ModPort = "modport";
 
-            /// <summary>Trace where a signal is connected (desktop only).</summary>
+            /// <summary>
+            /// Trace where a signal is driven / read, across the hierarchy.
+            /// </summary>
+            /// <remarks>
+            /// It used to be desktop-only because the result was a tree view the
+            /// editor owned. The trace is UI-free now
+            /// (<see cref="ConnectionCheck.ConnectionCheckBuilder"/>) and the
+            /// result is a row form both hosts can render, so every host offers
+            /// it.
+            /// </remarks>
             public const string ConnectionCheck = "connectionCheck";
 
             /// <summary>Upper-case the selection.</summary>
@@ -180,8 +189,7 @@ namespace SystemVerilogCore.Snippets
             {
                 Id = ToolId.ConnectionCheck,
                 Label = "Connection Check",
-                Detail = "trace where a signal is connected",
-                DesktopOnly = true,
+                Detail = "trace the drivers and receivers of a signal across the hierarchy",
             },
             new Entry
             {

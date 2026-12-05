@@ -196,8 +196,12 @@ namespace SystemVerilogCore.Snippets
                         : "the caret is not inside a module instantiation";
 
                 case ToolMenuCatalog.ToolId.ConnectionCheck:
-                    // the result is shown in the desktop editor's tree view
-                    return "needs the desktop editor's connection window";
+                    // It runs on a signal, so it needs the caret to be on one.
+                    // The trace itself is UI-free, so the row is available on
+                    // every host (it used to be desktop-only).
+                    return SnippetProvider.HasDataObjectAt(parsedDocument, index)
+                        ? null
+                        : "the caret is not on a signal";
 
                 case ToolMenuCatalog.ToolId.ToUpper:
                 case ToolMenuCatalog.ToolId.ToLower:

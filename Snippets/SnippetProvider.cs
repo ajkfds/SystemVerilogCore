@@ -168,6 +168,14 @@ namespace SystemVerilogCore.Snippets
 
             /// <summary>Generate a modport from the enclosing interface.</summary>
             public const string ModPort = "modport";
+
+            /// <summary>
+            /// Trace where the signal at the caret is driven / read, across the
+            /// hierarchy. Has a row form
+            /// (<see cref="SnippetFormBuilder.FormKind.ConnectionCheck"/>) and no
+            /// text: the result is a list you jump from, not an edit.
+            /// </summary>
+            public const string ConnectionCheck = "connectionCheck";
         }
 
         /// <summary>
@@ -247,6 +255,12 @@ namespace SystemVerilogCore.Snippets
                 case SnippetName.ModPort:
                     ModPortSnippetBuilder.Build(parsedDocument, index, result);
                     break;
+                case SnippetName.ConnectionCheck:
+                    // A form, not an edit: the host has to open the row list
+                    // (rtl/ui/open with kind "snippetForm"), which is what the
+                    // message says. Reaching here means a host asked for text.
+                    result.Message = "connectionCheck opens a form; it does not insert text";
+                    break;
                 default:
                     // Unreachable: an unknown name was answered by the host hook
                     // (or reported) before the parse gate above.
@@ -270,6 +284,7 @@ namespace SystemVerilogCore.Snippets
                 case SnippetName.PortConnectionCreate:
                 case SnippetName.PortInvert:
                 case SnippetName.ModPort:
+                case SnippetName.ConnectionCheck:
                     return true;
                 default:
                     return false;
@@ -321,6 +336,7 @@ namespace SystemVerilogCore.Snippets
             SnippetName.PortConnectionCreate,
             SnippetName.PortInvert,
             SnippetName.ModPort,
+            SnippetName.ConnectionCheck,
         };
 
         /// <summary>
@@ -336,6 +352,23 @@ namespace SystemVerilogCore.Snippets
             int index)
         {
             return SnippetBuilder.HasModuleInstantiationAt(parsedDocument, index);
+        }
+
+        /// <summary>
+        /// True when the caret sits on a signal (a data object), i.e. the tools
+        /// that trace a signal (connectionCheck) can run here.
+        /// </summary>
+        /// <remarks>
+        /// Same rule as the tool itself: the probe asks the builder that produces
+        /// the result, so the menu row and the tool can never disagree about
+        /// whether the caret is on a signal.
+        /// </remarks>
+        public static bool HasDataObjectAt(ParsedDocument parsedDocument, int index)
+        {
+            if (parsedDocument?.Root == null) return false;
+            ConnectionCheck.ConnectionCheckModel model =
+                ConnectionCheck.ConnectionCheckBuilder.Build(parsedDocument, index);
+            return model.SignalName.Length > 0;
         }
     }
 }

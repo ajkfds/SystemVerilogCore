@@ -1,9 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
 using SystemVerilogCore.Ui;
 
-namespace SystemVerilogCore.AutoConnect
+namespace SystemVerilogCore.Snippets.AutoConnect
 {
     /// <summary>
     /// The auto-connect form, expressed as a <see cref="UiSelectionForm"/>.

@@ -41,13 +41,20 @@ namespace SystemVerilogCore.Snippets
         {
             /// <summary>One row per port of the instantiation at the caret.</summary>
             public const string PortConnections = SnippetProvider.SnippetName.PortConnectionCreate;
+
+            /// <summary>
+            /// One row per driver / receiver of the signal at the caret, across
+            /// the hierarchy (a list to jump from, not an edit).
+            /// </summary>
+            public const string ConnectionCheck = SnippetProvider.SnippetName.ConnectionCheck;
         }
 
         /// <summary>
         /// True when <paramref name="snippetName"/> has a row form.
         /// </summary>
         public static bool HasForm(string snippetName)
-            => string.Equals(snippetName, FormKind.PortConnections, StringComparison.Ordinal);
+            => string.Equals(snippetName, FormKind.PortConnections, StringComparison.Ordinal)
+            || string.Equals(snippetName, FormKind.ConnectionCheck, StringComparison.Ordinal);
 
         /// <summary>
         /// Describes the form for <paramref name="snippetName"/>, or null when the
@@ -72,6 +79,12 @@ namespace SystemVerilogCore.Snippets
             {
                 case FormKind.PortConnections:
                     return DescribePortConnections(parsedDocument, index);
+                case FormKind.ConnectionCheck:
+                    // The trace is computed once, here: every row already carries
+                    // where it points, so applying / activating never has to look
+                    // anything up again.
+                    return ConnectionCheck.ConnectionCheckForm.Describe(
+                        ConnectionCheck.ConnectionCheckBuilder.Build(parsedDocument, index));
                 default:
                     return null;
             }

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace SystemVerilogCore.AutoConnect
+namespace SystemVerilogCore.Snippets.AutoConnect
 {
     /// <summary>
     /// One port row of the auto-connect form: the port, its current
@@ -17,11 +17,15 @@ namespace SystemVerilogCore.AutoConnect
     /// </para>
     ///
     /// <para>
-    /// <b>Why this lives here.</b> It used to sit in the editor plugin
-    /// (<c>pluginVerilog.CoreBridge.AutoConnectModel</c>) because the plugin was
-    /// the only place that knew the parser. The model is plain data and the
-    /// builder only reads the parse tree, so the language server can build the
-    /// form without referencing the editor stack.
+    /// <b>Why this lives under <c>Snippets</c>.</b> Auto-connect is one of the
+    /// editor's tools, and every other tool lives in
+    /// <see cref="SystemVerilogCore.Snippets"/> next to
+    /// <see cref="SnippetProvider"/> / <see cref="SnippetFormBuilder"/>. Keeping
+    /// it in a namespace of its own made it look like a separate subsystem, and
+    /// the form builders that have to reach it (<see cref="SnippetFormBuilder"/>)
+    /// had to spell <c>AutoConnect.AutoConnectBuilder</c> from inside the
+    /// snippets namespace. It is a snippet, so it sits with the snippets; the
+    /// type names are unchanged.
     /// </para>
     /// </summary>
     public sealed class AutoConnectPort

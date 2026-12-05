@@ -151,6 +151,38 @@ namespace SystemVerilogCore.Ui
         /// the value to write; a key mapped to null / "" means "leave it out".
         /// </remarks>
         public Func<int, IReadOnlyDictionary<string, string?>, UiSelectionApplyResult?>? Apply { get; init; }
+
+        /// <summary>
+        /// What activating a row does (click, or Enter on a form that cannot be
+        /// applied): the host operations to perform, or null when the row is not
+        /// a navigation target.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// This is what turns the same form into a <b>list you can jump from</b>
+        /// (Connection Check: one row per driver / receiver, click to go there)
+        /// without a second interaction model. The auto-connect form leaves it
+        /// null: its rows are decisions, not destinations.
+        /// </para>
+        /// <para>
+        /// The callback is server-side, so <b>where</b> a row points stays in C#
+        /// and the host only performs the operation - the same split as
+        /// <see cref="Apply"/> and <see cref="HostAction"/>.
+        /// </para>
+        /// </remarks>
+        public Func<int, string, IReadOnlyList<HostAction>>? Activate { get; init; }
+
+        /// <summary>
+        /// Renders a row's own text, or null for the auto-connect shape
+        /// (<c>.port(value) → candidate</c>).
+        /// </summary>
+        /// <remarks>
+        /// A port row reads as <c>.clk_i(clk)</c>, but a Connection Check row is
+        /// a place in the design (<c>clk</c> assigned on some line), so the form
+        /// lets the caller say what its rows look like. The layout, the keyboard
+        /// model and the states stay the controller's.
+        /// </remarks>
+        public Func<UiSelectionRow, string?, string>? RenderRow { get; init; }
     }
 
     /// <summary>
@@ -293,7 +325,7 @@ namespace SystemVerilogCore.Ui
                 });
             }
 
-            root.Children.Add(BuildHeader());
+            root.Children.Add(BuildHeader(_form.Activate != null));
 
             UiStack rows = new() { Id = "rows", Gap = 1 };
             string? lastGroup = null;
@@ -320,26 +352,34 @@ namespace SystemVerilogCore.Ui
             }
             root.Children.Add(rows);
 
+            // The hint describes what the form actually does: a navigation list
+            // is entered / clicked rather than applied.
             root.Children.Add(new UiText
             {
                 Id = "hint",
-                Text = "\u2191/\u2193 move  \u00b7  \u2190 / Space accept  \u00b7  "
-                     + "\u2192 reject  \u00b7  Enter apply  \u00b7  Esc cancel",
+                Text = _form.Activate != null
+                    ? "\u2191/\u2193 move  \u00b7  Enter or click to go there  \u00b7  Esc close"
+                    : "\u2191/\u2193 move  \u00b7  \u2190 / Space accept  \u00b7  "
+                      + "\u2192 reject  \u00b7  Enter apply  \u00b7  Esc cancel",
                 Kind = UiTextKind.Muted,
             });
 
             UiStack buttons = new() { Horizontal = true, Gap = 8 };
-            buttons.Children.Add(new UiButton
+            // No apply button on a navigation list: there is nothing to write.
+            if (_form.Activate == null)
             {
-                Id = ApplyHandler,
-                Label = _form.ApplyLabel,
-                OnClick = ApplyHandler,
-                Style = UiStyle.Primary,
-            });
+                buttons.Children.Add(new UiButton
+                {
+                    Id = ApplyHandler,
+                    Label = _form.ApplyLabel,
+                    OnClick = ApplyHandler,
+                    Style = UiStyle.Primary,
+                });
+            }
             buttons.Children.Add(new UiButton
             {
                 Id = CancelHandler,
-                Label = _form.CancelLabel,
+                Label = _form.Activate != null ? "Close (Esc)" : _form.CancelLabel,
                 OnClick = CancelHandler,
                 Style = UiStyle.Secondary,
             });
@@ -376,18 +416,23 @@ namespace SystemVerilogCore.Ui
         // Rendering helpers
         // ------------------------------------------------------------------
 
-        private static UiNode BuildHeader()
+        private static UiNode BuildHeader(bool isNavigationList)
         {
             UiStack header = new() { Id = "header", Horizontal = true, Gap = 8 };
+            // A navigation list has no direction column: its rows are places in
+            // the design, so the port-form headings would read wrong.
+            if (!isNavigationList)
+            {
+                header.Children.Add(new UiText
+                {
+                    Text = "Dir",
+                    Kind = UiTextKind.Muted,
+                    Style = UiStyle.Muted,
+                });
+            }
             header.Children.Add(new UiText
             {
-                Text = "Dir",
-                Kind = UiTextKind.Muted,
-                Style = UiStyle.Muted,
-            });
-            header.Children.Add(new UiText
-            {
-                Text = "Value (result) \u2192 candidate",
+                Text = isNavigationList ? "Where" : "Value (result) \u2192 candidate",
                 Kind = UiTextKind.Muted,
                 Style = UiStyle.Muted,
             });
@@ -405,19 +450,32 @@ namespace SystemVerilogCore.Ui
             //   .port( <the value that will be written> )   -> <best candidate>
             // The arrow only appears when the candidate differs from the result,
             // so a settled row does not repeat the same name twice.
-            StringBuilder expression = new();
-            expression.Append('.').Append(source.Label).Append('(').Append(result).Append(')');
-            if (source.KeepsExistingValue && result.Length > 0)
+            //
+            // A form that is a list of PLACES (Connection Check) supplies its own
+            // text: its rows are destinations, not decisions, so the port shape
+            // would read wrong.
+            string expressionText;
+            if (_form.RenderRow != null)
             {
-                expression.Append(" (kept as written)");
+                expressionText = _form.RenderRow(source, row.Result);
             }
-            else if (best.Length > 0 && !string.Equals(best, result, StringComparison.Ordinal))
+            else
             {
-                expression.Append(" \u2192 ").Append(best);
-                if (source.Candidates.Count > 1)
+                StringBuilder expression = new();
+                expression.Append('.').Append(source.Label).Append('(').Append(result).Append(')');
+                if (source.KeepsExistingValue && result.Length > 0)
                 {
-                    expression.Append(" +").Append(source.Candidates.Count - 1);
+                    expression.Append(" (kept as written)");
                 }
+                else if (best.Length > 0 && !string.Equals(best, result, StringComparison.Ordinal))
+                {
+                    expression.Append(" \u2192 ").Append(best);
+                    if (source.Candidates.Count > 1)
+                    {
+                        expression.Append(" +").Append(source.Candidates.Count - 1);
+                    }
+                }
+                expressionText = expression.ToString();
             }
 
             UiStack line = new()
@@ -437,47 +495,55 @@ namespace SystemVerilogCore.Ui
                 Kind = UiTextKind.Muted,
                 Style = UiStyle.Muted,
             });
-            line.Children.Add(new UiText
+            if (_form.Activate == null)
             {
-                Id = "dir:" + index,
-                Text = source.Direction ?? string.Empty,
-                Kind = UiTextKind.Muted,
-                Style = UiStyle.Muted,
-            });
+                line.Children.Add(new UiText
+                {
+                    Id = "dir:" + index,
+                    Text = source.Direction ?? string.Empty,
+                    Kind = UiTextKind.Muted,
+                    Style = UiStyle.Muted,
+                });
+            }
             line.Children.Add(new UiText
             {
                 Id = "expr:" + index,
-                Text = expression.ToString(),
+                Text = expressionText,
                 Kind = UiTextKind.Monospace,
                 State = state,
             });
-            line.Children.Add(new UiText
+            // A navigation list has no per-row decision, so it shows neither the
+            // accept / reject buttons nor a state glyph: the row IS the action.
+            if (_form.Activate == null)
             {
-                Id = "state:" + index,
-                Text = StateGlyph(state),
-                State = state,
-                Kind = state switch
+                line.Children.Add(new UiText
                 {
-                    UiState.Accepted => UiTextKind.Success,
-                    UiState.Rejected => UiTextKind.Error,
-                    _ => UiTextKind.Muted,
-                },
-            });
-            line.Children.Add(new UiButton
-            {
-                Id = AcceptHandler + ":" + index,
-                Label = "\u2713",
-                OnClick = AcceptHandler + ":" + index,
-                Tooltip = "Accept (Left / Space)",
-                Enabled = source.Candidates.Count > 0 || source.KeepsExistingValue,
-            });
-            line.Children.Add(new UiButton
-            {
-                Id = RejectHandler + ":" + index,
-                Label = "\u2717",
-                OnClick = RejectHandler + ":" + index,
-                Tooltip = "Reject (Right)",
-            });
+                    Id = "state:" + index,
+                    Text = StateGlyph(state),
+                    State = state,
+                    Kind = state switch
+                    {
+                        UiState.Accepted => UiTextKind.Success,
+                        UiState.Rejected => UiTextKind.Error,
+                        _ => UiTextKind.Muted,
+                    },
+                });
+                line.Children.Add(new UiButton
+                {
+                    Id = AcceptHandler + ":" + index,
+                    Label = "\u2713",
+                    OnClick = AcceptHandler + ":" + index,
+                    Tooltip = "Accept (Left / Space)",
+                    Enabled = source.Candidates.Count > 0 || source.KeepsExistingValue,
+                });
+                line.Children.Add(new UiButton
+                {
+                    Id = RejectHandler + ":" + index,
+                    Label = "\u2717",
+                    OnClick = RejectHandler + ":" + index,
+                    Tooltip = "Reject (Right)",
+                });
+            }
 
             return line;
         }
@@ -529,6 +595,9 @@ namespace SystemVerilogCore.Ui
                 case "ArrowRight":
                     return Reject(_selected);
                 case "Enter":
+                    // A navigation list has nothing to apply, so Enter activates
+                    // the row the keyboard is on (the same thing a click does).
+                    if (_form.Activate != null) return ActivateRow(_selected);
                     return Apply();
                 case "Escape":
                     return Close();
@@ -545,6 +614,11 @@ namespace SystemVerilogCore.Ui
             {
                 if (int.TryParse(nodeId.AsSpan(SelectPrefix.Length), out int index))
                 {
+                    // A row of a navigation list is also its own action: clicking
+                    // a driver / receiver must go there, not only move the
+                    // marker. A form without Activate keeps the old meaning
+                    // (select the row, then decide it with the buttons).
+                    if (_form.Activate != null) return ActivateRow(index);
                     return Select(index);
                 }
                 return UiActionResult.WithTree(Build());
@@ -582,6 +656,42 @@ namespace SystemVerilogCore.Ui
         {
             if (index >= 0 && index < _rows.Count) _selected = index;
             return UiActionResult.WithTree(Build());
+        }
+
+        /// <summary>
+        /// Performs the row's <see cref="UiSelectionForm.Activate"/> operation
+        /// and re-renders, or just re-renders when the form has none.
+        /// </summary>
+        /// <remarks>
+        /// The form is NOT closed: a navigation list is meant to be used several
+        /// times (look at a driver, then at a receiver), so closing on the first
+        /// click would make the tool useless. The user closes it with Escape.
+        /// </remarks>
+        private UiActionResult ActivateRow(int index)
+        {
+            if (index < 0 || index >= _rows.Count) return UiActionResult.WithTree(Build());
+
+            Row row = _rows[index];
+            _selected = index;
+
+            if (_form.Activate == null) return UiActionResult.WithTree(Build());
+
+            IReadOnlyList<HostAction>? actions;
+            try
+            {
+                actions = _form.Activate(index, row.Row_.Key);
+            }
+            catch (Exception)
+            {
+                // A caller's activate callback must not take the server down.
+                actions = null;
+            }
+
+            if (actions == null || actions.Count == 0) return UiActionResult.WithTree(Build());
+
+            UiActionResult result = UiActionResult.WithTree(Build());
+            result.HostActions.AddRange(actions);
+            return result;
         }
 
         private UiActionResult Accept(int index)
