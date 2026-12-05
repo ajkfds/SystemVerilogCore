@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace SystemVerilogCore.Snippets
@@ -104,6 +105,30 @@ namespace SystemVerilogCore.Snippets
             /// unavailable. See <see cref="ToolMenuBuilder"/>.
             /// </summary>
             public bool DesktopOnly { get; init; }
+
+            /// <summary>
+            /// Which hosts offer the row. Mirrors
+            /// <see cref="Menus.HierarchyMenuCatalog.Hosts"/> so both menus use
+            /// one vocabulary: a row contributed by a wrapper can be limited to
+            /// VS Code (an action only the extension can perform) or to the
+            /// desktop editor, instead of every host showing a row it cannot
+            /// run.
+            /// </summary>
+            public Menus.HierarchyMenuCatalog.Hosts Hosts { get; init; }
+                = Menus.HierarchyMenuCatalog.Hosts.Both;
+
+            /// <summary>
+            /// <c>true</c> when a host contributed the row (a wrapper's settings
+            /// file), so the server does not try to run it itself.
+            ///
+            /// <para>
+            /// <see cref="ToolMenuBuilder"/> still lists it - the row is real and
+            /// the client must see it - but availability and execution are asked
+            /// from the contributing host through
+            /// <c>Server.IMenuContribution</c>.
+            /// </para>
+            /// </summary>
+            public bool ContributedByHost { get; init; }
         }
 
         private static readonly Entry[] entries =
@@ -176,20 +201,52 @@ namespace SystemVerilogCore.Snippets
             },
         };
 
-        /// <summary>Every tool, in menu order.</summary>
-        public static IReadOnlyList<Entry> All { get; } = entries;
+        /// <summary>
+        /// Rows contributed by the host (a wrapper's settings file), in
+        /// registration order. Kept apart from <see cref="entries"/> so the
+        /// built-in menu order never depends on what a host added.
+        /// </summary>
+        private static readonly List<Entry> contributedEntries = new List<Entry>();
+
+        /// <summary>
+        /// Guards <see cref="contributedEntries"/>. Registration happens during
+        /// host startup, but the menu is built per request from the LSP message
+        /// loop, so the two can overlap.
+        /// </summary>
+        private static readonly object entriesLock = new object();
+
+        /// <summary>Every tool, in menu order (built-in rows first, then contributed).</summary>
+        public static IReadOnlyList<Entry> All
+        {
+            get
+            {
+                lock (entriesLock)
+                {
+                    List<Entry> list = new List<Entry>(entries.Length + contributedEntries.Count);
+                    list.AddRange(entries);
+                    list.AddRange(contributedEntries);
+                    return list;
+                }
+            }
+        }
 
         /// <summary>
         /// The tools the editor puts in its own list. The case transforms are
         /// excluded because the editor appends them after asking the file for its
         /// tools (listing them here as well would show each of them twice).
         /// </summary>
-        public static IReadOnlyList<Entry> EditorTools { get; } = BuildEditorTools();
+        /// <remarks>
+        /// A contributed row is excluded unless it declares
+        /// <see cref="Entry.Hosts"/> Desktop: a wrapper adds rows for the host
+        /// that runs it, and the editor cannot run a tool the server does not
+        /// know how to execute either.
+        /// </remarks>
+        public static IReadOnlyList<Entry> EditorTools => BuildEditorTools();
 
         private static IReadOnlyList<Entry> BuildEditorTools()
         {
             List<Entry> list = new List<Entry>();
-            foreach (Entry entry in entries)
+            foreach (Entry entry in All)
             {
                 if (entry.AppendedByEditor) continue;
                 list.Add(entry);
@@ -200,11 +257,73 @@ namespace SystemVerilogCore.Snippets
         /// <summary>The catalog entry for <paramref name="id"/>, or null.</summary>
         public static Entry? Find(string id)
         {
-            foreach (Entry entry in entries)
+            foreach (Entry entry in All)
             {
                 if (entry.Id == id) return entry;
             }
             return null;
+        }
+
+        /// <summary>
+        /// Adds a tool row the server does not define itself, or replaces the
+        /// row with the same id.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// This is what lets a wrapper extend the tool menu without touching the
+        /// server: the row is served by <c>rtl/toolMenu</c> like any other, and
+        /// availability / execution are asked from the contributing host through
+        /// <c>IMenuContribution</c> (see <see cref="Entry.ContributedByHost"/>).
+        /// </para>
+        /// <para>
+        /// A built-in row is never replaced: the id is matched against
+        /// <see cref="entries"/> first, and a collision is ignored. A host may
+        /// add rows, not redefine the ones both hosts already share.
+        /// </para>
+        /// </remarks>
+        public static void Register(Entry entry)
+        {
+            if (entry == null) return;
+            if (string.IsNullOrEmpty(entry.Id)) return;
+
+            foreach (Entry builtIn in entries)
+            {
+                if (string.Equals(builtIn.Id, entry.Id, StringComparison.Ordinal)) return;
+            }
+
+            lock (entriesLock)
+            {
+                for (int i = 0; i < contributedEntries.Count; i++)
+                {
+                    if (string.Equals(contributedEntries[i].Id, entry.Id, StringComparison.Ordinal))
+                    {
+                        contributedEntries[i] = entry;
+                        return;
+                    }
+                }
+                contributedEntries.Add(entry);
+            }
+        }
+
+        /// <summary>
+        /// Removes a contributed row. Built-in rows cannot be removed (the
+        /// desktop editor and the extension share them, so one host dropping a
+        /// row would make the two menus disagree).
+        /// </summary>
+        public static void Unregister(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return;
+            lock (entriesLock)
+            {
+                for (int i = 0; i < contributedEntries.Count; i++)
+                {
+                    if (string.Equals(contributedEntries[i].Id, id, StringComparison.Ordinal))
+                    {
+                        contributedEntries.RemoveAt(i);
+                        return;
+                    }
+                }
+            }
         }
     }
 }

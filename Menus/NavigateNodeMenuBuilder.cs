@@ -36,6 +36,42 @@ namespace SystemVerilogCore.Menus
     /// </summary>
     public static class NavigateNodeMenuBuilder
     {
+        /// <summary>
+        /// Asked whether a row the host contributed applies to a node (see
+        /// <see cref="HierarchyMenuCatalog.Entry.ContributedByHost"/>), or null
+        /// when the row is available.
+        ///
+        /// <para>
+        /// <b>Why a hook and not an interface.</b> The host that contributed the
+        /// row is the only one that can judge it, but this assembly is the
+        /// UI-free core and must not know the language server's types. The host
+        /// installs one delegate at startup - the same shape as
+        /// <see cref="Snippets.ToolMenuBuilder.ContributedToolReason"/> and
+        /// <see cref="Documents.HoverContent.RegisterProvider"/>.
+        /// </para>
+        ///
+        /// <para>
+        /// A null hook means no host can run contributed rows, so they are
+        /// reported as unavailable rather than offered and failing on click.
+        /// </para>
+        /// </summary>
+        public static Func<string, NavigateNodeMenuContext, string?>? ContributedRowReason { get; set; }
+
+        /// <summary>
+        /// Runs a row the host contributed, or null when the id is not the
+        /// host's.
+        /// </summary>
+        /// <remarks>
+        /// The hook returns the host's result; <see cref="Invoke"/> falls back to
+        /// its own logic when it returns null, so a host can only ever add
+        /// behaviour.
+        /// </remarks>
+        public static Func<string, NavigateNodeMenuContext, string?, InvokeResult?>? ContributedRowInvoker
+        {
+            get;
+            set;
+        }
+
         /// <summary>One row of the menu, with its availability.</summary>
         public sealed class MenuEntry
         {
@@ -98,6 +134,13 @@ namespace SystemVerilogCore.Menus
             /// clients that ask for them anyway.
             /// </summary>
             public bool DesktopOnly { get; init; }
+
+            /// <summary>
+            /// <c>true</c> when a host contributed the row and therefore runs it
+            /// itself. The client must send the id back to that host rather than
+            /// to a built-in command.
+            /// </summary>
+            public bool ContributedByHost { get; init; }
         }
 
         /// <summary>The menu for one node.</summary>
@@ -201,7 +244,7 @@ namespace SystemVerilogCore.Menus
                 // children: showing an empty submenu is worse than hiding it.
                 if (!IsOffered(entry, host, target)) continue;
 
-                string? reason = entry.IsSubmenu ? null : GetDisabledReason(entry, context);
+                string? reason = entry.IsSubmenu ? null : GetReason(entry, context);
                 result.Entries.Add(new MenuEntry
                 {
                     Id = entry.Id,
@@ -217,6 +260,7 @@ namespace SystemVerilogCore.Menus
                     IconColor = entry.IconColor,
                     VsCodeIcon = entry.VsCodeIcon,
                     DesktopOnly = (entry.Hosts & HierarchyMenuCatalog.Hosts.VsCode) == 0,
+                    ContributedByHost = entry.ContributedByHost,
                 });
             }
             return result;
@@ -262,6 +306,36 @@ namespace SystemVerilogCore.Menus
         {
             HierarchyMenuCatalog.Entry? parent = HierarchyMenuCatalog.ParentOf(entry.Id);
             return parent == null ? entry.Label : parent.Label + " › " + entry.Label;
+        }
+
+        /// <summary>
+        /// Returns why <paramref name="entry"/> cannot run for the node, or null
+        /// when it can.
+        /// </summary>
+        /// <remarks>
+        /// A row the host contributed is not ours to judge - the host knows what
+        /// its own row needs - so it is asked first. Everything else falls
+        /// through to <see cref="GetDisabledReason"/>.
+        /// </remarks>
+        private static string? GetReason(
+            HierarchyMenuCatalog.Entry entry,
+            NavigateNodeMenuContext context)
+        {
+            if (entry.ContributedByHost)
+            {
+                Func<string, NavigateNodeMenuContext, string?>? hook = ContributedRowReason;
+                if (hook == null) return "no host can run this entry";
+                try
+                {
+                    return hook(entry.Id, context);
+                }
+                catch (Exception)
+                {
+                    // A host hook that throws must not take the whole menu down.
+                    return "the entry could not be checked";
+                }
+            }
+            return GetDisabledReason(entry, context);
         }
 
         /// <summary>
@@ -337,10 +411,25 @@ namespace SystemVerilogCore.Menus
         /// the entry's own <see cref="HierarchyMenuCatalog.Entry.Argument"/> when
         /// the host passes nothing.
         /// </param>
+        /// <param name="runContributed">
+        /// <c>false</c> to skip the host hook and run the built-in action of a
+        /// contributed row.
+        ///
+        /// <para>
+        /// A contributed row normally names one of the built-in actions (a
+        /// settings file can only declare those), so the host that owns the row
+        /// calls back in here to perform it. Without this flag that call would
+        /// route straight back to the host and recurse; passing
+        /// <c>false</c> is the documented way to say "perform the action, do not
+        /// ask me again". It is not a way to run somebody else's row - the caller
+        /// still has to be the host that registered it.
+        /// </para>
+        /// </param>
         public static InvokeResult Invoke(
             string id,
             NavigateNodeMenuContext context,
-            string? argument = null)
+            string? argument = null,
+            bool runContributed = true)
         {
             InvokeResult result = new InvokeResult();
 
@@ -351,6 +440,31 @@ namespace SystemVerilogCore.Menus
                 return result;
             }
             result.Title = entry.Label;
+
+            // A contributed row is run by the host that added it: the server has
+            // no idea what it should do. Returning null means "not mine", so the
+            // built-in handling below still applies - a host can add rows, never
+            // redefine them.
+            if (entry.ContributedByHost && runContributed)
+            {
+                Func<string, NavigateNodeMenuContext, string?, InvokeResult?>? invoker =
+                    ContributedRowInvoker;
+                if (invoker == null)
+                {
+                    result.Message = "no host can run this entry";
+                    return result;
+                }
+                try
+                {
+                    InvokeResult? contributed = invoker(id, context, argument);
+                    if (contributed != null) return contributed;
+                }
+                catch (Exception ex)
+                {
+                    result.Message = ex.Message;
+                    return result;
+                }
+            }
 
             if (entry.IsSubmenu)
             {

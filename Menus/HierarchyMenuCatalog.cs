@@ -325,6 +325,26 @@ namespace SystemVerilogCore.Menus
             public Func<bool>? Available { get; init; }
 
             /// <summary>
+            /// <c>true</c> when a host contributed the row (a wrapper's settings
+            /// file) and therefore runs it itself.
+            ///
+            /// <para>
+            /// <see cref="NavigateNodeMenuBuilder"/> still lists the row - it is
+            /// real and the client must see it - but availability and execution
+            /// are asked from the contributing host through the
+            /// <see cref="NavigateNodeMenuBuilder.ContributedRowReason"/> /
+            /// <see cref="NavigateNodeMenuBuilder.ContributedRowInvoker"/> hooks.
+            /// </para>
+            ///
+            /// <para>
+            /// A built-in row is never marked: the server knows how to run its own
+            /// rows, and letting a host claim one would make the two hosts
+            /// disagree about what a shared row does.
+            /// </para>
+            /// </summary>
+            public bool ContributedByHost { get; init; }
+
+            /// <summary>
             /// Whether the row should be offered right now. A null
             /// <see cref="Available"/> means "always".
             /// </summary>
@@ -635,6 +655,15 @@ namespace SystemVerilogCore.Menus
             if (string.IsNullOrEmpty(entry.Id)) return;
             lock (entries)
             {
+                // A contributed row may only add or replace another contributed
+                // row. A built-in row is shared by both hosts (the editor's
+                // ContextMenu and the VS Code manifest), so letting one host
+                // redefine it would make the two menus disagree about what a row
+                // labelled "Copy Path" actually does.
+                if (entry.ContributedByHost && Find(entry.Id) is Entry existing && !existing.ContributedByHost)
+                {
+                    return;
+                }
                 if (ReplaceInPlace(entries, entry)) return;
 
                 if (string.IsNullOrEmpty(parentId))

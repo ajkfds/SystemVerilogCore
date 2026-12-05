@@ -32,6 +32,31 @@ namespace SystemVerilogCore.Snippets
     /// </summary>
     public static class ToolMenuBuilder
     {
+        /// <summary>
+        /// Asked for the availability of a row the host contributed (see
+        /// <see cref="ToolMenuCatalog.Entry.ContributedByHost"/>).
+        ///
+        /// <para>
+        /// <b>Why a hook and not an interface.</b> The host that contributed the
+        /// row is the only one that can say whether it applies (it owns whatever
+        /// the tool needs), but this assembly is the UI-free core and must not
+        /// know the language server's types. The host installs one delegate at
+        /// startup - the same shape as
+        /// <see cref="Documents.HoverContent.RegisterProvider"/>.
+        /// </para>
+        ///
+        /// <para>
+        /// Returns why the row cannot run, or null when it can. A null hook means
+        /// "no host can run contributed rows", so such a row is reported as
+        /// unavailable rather than silently offered and failing on click.
+        /// </para>
+        /// </summary>
+        public static Func<string, IVerilogSourceFile, int, int, int, string?>? ContributedToolReason
+        {
+            get;
+            set;
+        }
+
         /// <summary>One row of the menu: the catalog entry plus its availability.</summary>
         public sealed class ToolMenuEntry
         {
@@ -56,6 +81,13 @@ namespace SystemVerilogCore.Snippets
             /// hide or grey it out.
             /// </summary>
             public bool DesktopOnly { get; init; }
+
+            /// <summary>
+            /// <c>true</c> when a host contributed the row and therefore runs it
+            /// itself. The client must send the id back to the host rather than
+            /// to a built-in command.
+            /// </summary>
+            public bool ContributedByHost { get; init; }
         }
 
         /// <summary>Result of a tool menu request.</summary>
@@ -91,8 +123,15 @@ namespace SystemVerilogCore.Snippets
 
             foreach (ToolMenuCatalog.Entry entry in ToolMenuCatalog.All)
             {
-                string? reason = GetDisabledReason(
-                    entry, file, parsedDocument, index, hasSelection, selectionStart, selectionEnd);
+                // A row the host contributed is not ours to judge: the host
+                // knows whether its own tool applies. Asking it here keeps the
+                // menu and the execution in agreement (the same reason
+                // ProbeSnippetReason asks SnippetProvider instead of guessing).
+                string? reason = entry.ContributedByHost
+                    ? GetContributedReason(
+                        entry, file, index, hasSelection, selectionStart, selectionEnd)
+                    : GetDisabledReason(
+                        entry, file, parsedDocument, index, hasSelection, selectionStart, selectionEnd);
 
                 result.Entries.Add(new ToolMenuEntry
                 {
@@ -102,9 +141,37 @@ namespace SystemVerilogCore.Snippets
                     Enabled = reason == null,
                     Reason = reason,
                     DesktopOnly = entry.DesktopOnly,
+                    ContributedByHost = entry.ContributedByHost,
                 });
             }
             return result;
+        }
+
+        /// <summary>
+        /// Asks the contributing host whether its row applies. A missing hook
+        /// means no host can run contributed rows at all, so the row is reported
+        /// as unavailable instead of being offered and failing when clicked.
+        /// </summary>
+        private static string? GetContributedReason(
+            ToolMenuCatalog.Entry entry,
+            IVerilogSourceFile file,
+            int index,
+            bool hasSelection,
+            int selectionStart,
+            int selectionEnd)
+        {
+            Func<string, IVerilogSourceFile, int, int, int, string?>? hook = ContributedToolReason;
+            if (hook == null) return "no host can run this tool";
+
+            try
+            {
+                return hook(entry.Id, file, index, selectionStart, selectionEnd);
+            }
+            catch (Exception)
+            {
+                // A host hook that throws must not take the whole menu down.
+                return "the tool could not be checked";
+            }
         }
 
         /// <summary>
