@@ -40,6 +40,23 @@ namespace SystemVerilogCore.Data
     /// </para>
     ///
     /// <para>
+    /// <b>How a referenced project is entered is on the project, not on the
+    /// edge.</b> Project A may instantiate several modules of project B, each in
+    /// a different file of B:
+    /// <code>
+    /// B0 // @project B
+    /// u_b0();
+    /// B1 // @project B
+    /// u_b1();
+    /// </code>
+    /// B is ONE compile unit (one setup, shared by both edges), and it is entered
+    /// twice - <see cref="EntryPoints"/> holds both, with the instance path each
+    /// was reached at. An edge therefore records only "A references B"; it does
+    /// not duplicate the tops, which is what used to collapse two entries into
+    /// one.
+    /// </para>
+    ///
+    /// <para>
     /// <b>Files, not nodes.</b> Every list holds <see cref="IVerilogSourceFile"/>:
     /// a simulator compiles source files, and an instance wrapper has no path of
     /// its own. <see cref="GetSourceFile"/> unwraps an instance to the file it was
@@ -59,11 +76,85 @@ namespace SystemVerilogCore.Data
     {
         protected SimulationSetup() { }
 
-        /// <summary>The building block this setup walks as its top.</summary>
-        public string TopName = string.Empty;
+        /// <summary>
+        /// Every way this setup is entered: the building blocks a simulator
+        /// elaborates for this project, and the instance path each was reached
+        /// at.
+        /// </summary>
+        /// <remarks>
+        /// A list, not a single top. Project A may instantiate several different
+        /// modules of project B - and they need not live in the same file:
+        /// <code>
+        /// B0 // @project B
+        /// u_b0();
+        /// B1 // @project B
+        /// u_b1();
+        /// </code>
+        /// Both are tops of B's compile, so B's setup holds two entry points.
+        /// Keeping one <c>TopName</c> silently dropped the second, which is what
+        /// made a referenced project look like a single-module library.
+        /// </remarks>
+        public List<EntryPoint> EntryPoints = new();
 
-        /// <summary>The file the top building block was reached through.</summary>
-        public IVerilogSourceFile? TopFile;
+        /// <summary>
+        /// The FIRST entry point's building block name, or "" when this setup has
+        /// none (a project reached only through a package / class / include).
+        /// </summary>
+        /// <remarks>
+        /// A convenience for the host that prints "top: ...", not the whole
+        /// answer: read <see cref="EntryPoints"/> when every top matters.
+        /// </remarks>
+        public string TopName => EntryPoints.Count == 0 ? string.Empty : EntryPoints[0].TopName;
+
+        /// <summary>The FIRST entry point's file, or null when there is none.</summary>
+        public IVerilogSourceFile? TopFile => EntryPoints.Count == 0 ? null : EntryPoints[0].TopFile;
+
+        /// <summary>
+        /// Records that this setup is entered at <paramref name="topName"/>
+        /// through <paramref name="file"/>, reached at
+        /// <paramref name="instancePath"/>.
+        /// </summary>
+        /// <remarks>
+        /// De-duplicated on (top, path): the same module reached twice by the same
+        /// path is one entry point, but the same module reached at two paths is
+        /// two - a backend needs every path to place the hierarchy.
+        /// </remarks>
+        private void AddEntryPoint(
+            IVerilogSourceFile? file, string topName, string instancePath)
+        {
+            if (string.IsNullOrEmpty(topName)) return;
+            string path = instancePath ?? string.Empty;
+
+            foreach (EntryPoint existing in EntryPoints)
+            {
+                if (!string.Equals(existing.TopName, topName, StringComparison.Ordinal)) continue;
+                if (!string.Equals(existing.InstancePath, path, StringComparison.Ordinal)) continue;
+                return;
+            }
+
+            EntryPoints.Add(new EntryPoint
+            {
+                TopFile = file,
+                TopName = topName,
+                InstancePath = path,
+            });
+        }
+
+        /// <summary>One way a setup is entered: a building block to elaborate.</summary>
+        public sealed class EntryPoint
+        {
+            /// <summary>The file that declares the block.</summary>
+            public IVerilogSourceFile? TopFile;
+
+            /// <summary>The building block a simulator elaborates.</summary>
+            public string TopName = string.Empty;
+
+            /// <summary>
+            /// The instance path from the root's top, or the top's own name for
+            /// the root's entry point.
+            /// </summary>
+            public string InstancePath = string.Empty;
+        }
 
         /// <summary>Source files this project contributes to the compile list.</summary>
         public List<IVerilogSourceFile> Files = new();
@@ -118,20 +209,34 @@ namespace SystemVerilogCore.Data
         /// <summary>One setup per project, shared by every reference to it.</summary>
         public Dictionary<IVerilogProject, SimulationSetup> ProjectSetups = new();
 
-        /// <summary>A reference from one setup to another project's setup.</summary>
+        /// <summary>
+        /// A reference from one setup to another project's setup: the edge of a
+        /// split compile.
+        /// </summary>
+        /// <remarks>
+        /// <b>The edge holds no tops of its own.</b> Which blocks are elaborated
+        /// in the referenced project, and at which instance paths, is a fact about
+        /// that project's compile - it is <see cref="SimulationSetup.EntryPoints"/>
+        /// on <see cref="Setup"/>. Keeping a copy here (the old single
+        /// <c>TopName</c> / <c>InstancePath</c> pair) meant the edge and the setup
+        /// could disagree, and the one-top shape silently dropped a second
+        /// instantiation of a different module of the same project.
+        /// </remarks>
         public class ExternalProjectReference
         {
             /// <summary>The referenced project.</summary>
             public IVerilogProject? Project;
 
-            /// <summary>Its setup (the shared instance from <see cref="ProjectSetups"/>).</summary>
-            public SimulationSetup? Setup;
-
             /// <summary>
-            /// The instance path that introduced this reference, when known. A
-            /// backend uses it to decide the library boundary.
+            /// Its setup (the shared instance from <see cref="ProjectSetups"/>).
             /// </summary>
-            public string InstancePath = string.Empty;
+            /// <remarks>
+            /// One setup per project, shared by every edge to it: a project is one
+            /// compile unit, so two instantiations of two of its modules do not
+            /// split its file list. Their two entry points are recorded on the
+            /// setup, not on the edge.
+            /// </remarks>
+            public SimulationSetup? Setup;
         }
 
         /// <summary>
@@ -242,7 +347,6 @@ namespace SystemVerilogCore.Data
             if (!topParsedDocument.Root.BuildingBlocks.ContainsKey(buildingBlockName)) return null;
 
             SimulationSetup setup = new();
-            setup.TopFile = file;
             setup.Project = file.VerilogProject;
             if (setup.Project != null) setup.ProjectSetups[setup.Project] = setup;
 
@@ -252,10 +356,12 @@ namespace SystemVerilogCore.Data
             IVerilogSourceFile topSourceFile = GetSourceFile(file);
             if (!setup.Files.Contains(topSourceFile)) setup.Files.Add(topSourceFile);
 
-            setup.TopName = buildingBlockName;
+            // The root's entry point is the requested block, at the block's own
+            // name (the caller walks it as the top).
+            setup.AddEntryPoint(file, buildingBlockName, buildingBlockName);
 
             SearchTraversal traversal = new();
-            SearchHier(file, buildingBlockName, traversal, setup, setup.TopName);
+            SearchHier(file, buildingBlockName, traversal, setup, buildingBlockName);
 
             // Classes referenced by the collected class files pull in more class
             // files. Bounded because a circular reference (A -> B -> A) would
@@ -496,12 +602,10 @@ namespace SystemVerilogCore.Data
                     SimulationSetup ownerSetup = GetExternalProjectSetup(setup, project);
                     if (ownerSetup != setup)
                     {
-                        AddExternalEntryInstance(setup, path, buildingBlockName, project);
-                        if (ownerSetup.TopFile == null)
-                        {
-                            ownerSetup.TopFile = file;
-                            ownerSetup.TopName = buildingBlockName;
-                        }
+                        // The referenced project is entered HERE, at this path.
+                        // Recorded per entry point: two different modules of the
+                        // same project (in two of its files) are two tops.
+                        ownerSetup.AddEntryPoint(file, buildingBlockName, path);
                         SearchHier(file, buildingBlockName, traversal, ownerSetup, path);
                         return;
                     }
@@ -621,14 +725,23 @@ namespace SystemVerilogCore.Data
             }
         }
 
-        /// <summary>How many entry-instance records the whole setup tree holds.</summary>
+        /// <summary>
+        /// How many entry points the whole setup tree holds (which block is
+        /// elaborated where).
+        /// </summary>
+        /// <remarks>
+        /// Instance-path dependent, so it is the memoisation guard: a walk that
+        /// only added an entry point must not be memoised as "contributed
+        /// nothing", or the second path into the same referenced project would be
+        /// skipped and one of its tops would be missing from the compile list.
+        /// </remarks>
         private static int CountExternalEntryInstances(SimulationSetup setup)
         {
             SimulationSetup root = setup.RootSetup ?? setup;
             int total = 0;
             foreach (SimulationSetup entry in root.ProjectSetups.Values)
             {
-                total += entry.ExternalProjectEntryInstances.Count;
+                total += entry.EntryPoints.Count;
             }
             return total;
         }
@@ -721,20 +834,16 @@ namespace SystemVerilogCore.Data
                     ?? ResolveDefinitionFile(targetProject!, instantiation.SourceName);
                 if (target == null) return;
 
-                if (subSetup.TopFile == null)
-                {
-                    subSetup.TopFile = target;
-                    subSetup.TopName = instantiation.SourceName;
-                }
+                // This instantiation is an entry point of the referenced project:
+                // the module it names is a top of that project's compile. Two
+                // different modules of the same project are two entry points, and
+                // they may live in different files of it.
+                subSetup.AddEntryPoint(target, instantiation.SourceName, newPath);
 
                 IVerilogSourceFile sourceFile = GetSourceFile(target);
                 if (!subSetup.Files.Contains(sourceFile)) subSetup.Files.Add(sourceFile);
 
                 SearchHier(target, instantiation.SourceName, traversal, subSetup, newPath);
-
-                ExternalProjectReference? edge =
-                    setup.ExternalProjectReferences.Find(r => ReferenceEquals(r.Setup, subSetup));
-                if (edge != null) edge.InstancePath = newPath;
                 return;
             }
 
@@ -1021,43 +1130,6 @@ namespace SystemVerilogCore.Data
                 });
             }
             return subSetup;
-        }
-
-        /// <summary>
-        /// Records that <paramref name="setup"/> reaches
-        /// <paramref name="project"/> at <paramref name="instancePath"/>.
-        /// </summary>
-        private static void AddExternalEntryInstance(
-            SimulationSetup setup, string instancePath, string moduleName, IVerilogProject project)
-        {
-            if (string.IsNullOrEmpty(instancePath)) return;
-            if (setup.ExternalProjectEntryInstances.ContainsKey(instancePath)) return;
-            setup.ExternalProjectEntryInstances[instancePath] = new ExternalProjectEntryInstanceInfo
-            {
-                InstancePath = instancePath,
-                ModuleName = moduleName,
-                Project = project,
-            };
-        }
-
-        /// <summary>
-        /// The instance paths at which this setup enters a referenced project, by
-        /// instance path. Two instances of the same module name differ here, which
-        /// is what a split compile needs to know.
-        /// </summary>
-        public Dictionary<string, ExternalProjectEntryInstanceInfo> ExternalProjectEntryInstances = new();
-
-        /// <summary>One instance path by which a referenced project is entered.</summary>
-        public class ExternalProjectEntryInstanceInfo
-        {
-            /// <summary>The instance path from this setup's top.</summary>
-            public string InstancePath = string.Empty;
-
-            /// <summary>The module instantiated at that path.</summary>
-            public string ModuleName = string.Empty;
-
-            /// <summary>The project that declares it.</summary>
-            public IVerilogProject? Project;
         }
 
         /// <summary>
