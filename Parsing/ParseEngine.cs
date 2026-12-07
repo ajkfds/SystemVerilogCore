@@ -113,7 +113,7 @@ namespace SystemVerilogCore.Parsing
             // fell back to the plain file parse (declared parameter values).
             string instanceKey =
                 Verilog.ParsedDocument.KeyGenerator(file, moduleName, parameterOverrides);
-            (file as IVerilogSourceFileInstanceCache)?.RegisterInstanceParsedDocument(instanceKey, parsed);
+            file.RegisterInstanceParsedDocument(instanceKey, parsed);
 
             return parsed;
         }
@@ -139,7 +139,7 @@ namespace SystemVerilogCore.Parsing
             // accepting a parse result. Everything downstream (hierarchy update,
             // completion / snippet / token adapters) reads it back from there, so
             // a host that drives the parse itself has to fill the same slot.
-            (file as IVerilogSourceFileParseCache)?.SetVerilogParsedResult(parsedDocument);
+            file.SetVerilogParsedResult(parsedDocument);
 
             return parsedDocument;
         }

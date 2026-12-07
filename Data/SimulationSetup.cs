@@ -941,9 +941,7 @@ namespace SystemVerilogCore.Data
         {
             try
             {
-                if (file is not IVerilogInstanceItemSource items) return null;
-
-                IVerilogSourceFile? found = items.FindInstanceItem(name) as IVerilogSourceFile;
+                IVerilogSourceFile? found = file.FindInstanceItem(name) as IVerilogSourceFile;
                 if (found != null) return found;
 
                 // An instance array registers "name[i]" per element while the
@@ -955,7 +953,7 @@ namespace SystemVerilogCore.Data
                     int count = instantiation.InstanceCount;
                     for (int i = 0; i < count; i++)
                     {
-                        found = items.FindInstanceItem(name + "[" + i + "]") as IVerilogSourceFile;
+                        found = file.FindInstanceItem(name + "[" + i + "]") as IVerilogSourceFile;
                         if (found != null) return found;
                     }
                 }

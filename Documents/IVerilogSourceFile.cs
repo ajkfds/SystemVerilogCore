@@ -223,6 +223,51 @@ namespace SystemVerilogCore.Documents
             System.Threading.CancellationToken? token);
 
         /// <summary>
+        /// Stores <paramref name="parsedDocument"/> as this file's own parse
+        /// result.
+        /// </summary>
+        /// <remarks>
+        /// The write side of <see cref="VerilogParsedResult"/>. A host that drives
+        /// a parse itself has to fill this slot, or every reader downstream
+        /// (hierarchy, completion, snippets, diagnostics) sees no parse result.
+        /// </remarks>
+        void SetVerilogParsedResult(Parsing.IParsedDocument parsedDocument);
+
+        /// <summary>
+        /// Records <paramref name="parsedDocument"/> as the parse result of the
+        /// parameter-overridden instance identified by
+        /// <paramref name="instanceKey"/>.
+        /// </summary>
+        /// <remarks>
+        /// The write side of <see cref="GetInstancedParsedDocument"/>.
+        /// </remarks>
+        void RegisterInstanceParsedDocument(
+            string instanceKey, Parsing.IParsedDocument parsedDocument);
+
+        /// <summary>
+        /// Drops every recorded instance parse result.
+        /// </summary>
+        /// <remarks>
+        /// A file's text changed, so every parameter-overridden parse it produced
+        /// describes the old text. A host that refreshes a buffer has to call
+        /// this, or an expand under a parent keeps showing the previous
+        /// instantiations.
+        /// </remarks>
+        void ClearInstanceParsedDocuments();
+
+        /// <summary>
+        /// The instance item registered under <paramref name="name"/>, or null.
+        /// </summary>
+        /// <remarks>
+        /// The simulation setup walks instances to collect the files a simulator
+        /// would compile, and it looks an instance up by name because the
+        /// INSTANCE - not the definition file - carries the parameter-overridden
+        /// parse. The returned object is host-defined; the caller narrows it back
+        /// to <see cref="IVerilogSourceFile"/>.
+        /// </remarks>
+        object? FindInstanceItem(string name);
+
+        /// <summary>
         /// Accepts a parse result produced through
         /// <see cref="CreateVerilogDocumentParser"/>.
         ///
