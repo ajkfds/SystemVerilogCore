@@ -36,16 +36,8 @@ namespace SystemVerilogCore.Data
     /// </para>
     /// </summary>
     public class VerilogItem : IDisposable,
-        // The parser's view of a tree item: its name, its relative path and its
-        // children. Implementing it here is what lets the parser walk this tree
-        // without naming the editor's Item.
-        Projects.IVerilogItem,
-        // The hierarchy builder's view of a node.
-        //
-        // `Children` is `Items` - the SAME list the editor's Data.Item uses for
-        // both file/folder/include nodes and instance nodes. There is one tree,
-        // not two: the editor keeps its whole hierarchy in Item.Items, and this
-        // type mirrors that shape so the language server needs no second one.
+        // The hierarchy builder's view of a node. `Children` is `Items`, so the
+        // instance hierarchy and the item tree are one structure.
         Tree.IVerilogTreeNode
     {
         private WeakReference<VerilogItem>? parent;
@@ -72,14 +64,6 @@ namespace SystemVerilogCore.Data
 
         IReadOnlyList<Tree.IVerilogTreeNode> Tree.IVerilogTreeNode.Children =>
             Items.GetSnapShot();
-
-        // ---- Projects.IVerilogItem ---------------------------------------
-        // Additive only: the parser declares Name / RelativePath / Items, and
-        // this type already has them under the same names, so the contract is
-        // satisfied by the members below. `Items` is the child list (the parser
-        // reads it as the read-only view, IVerilogItemList is the write side).
-
-        Projects.IVerilogItemList? Projects.IVerilogItem.Items => Items;
 
         /// <summary>Unique id of this item (host-defined).</summary>
         public virtual string ID { get; init; } = string.Empty;
@@ -232,12 +216,12 @@ namespace SystemVerilogCore.Data
     /// walk is stable and a lookup by name is direct.
     ///
     /// <para>
-    /// Replaces the editor's <c>Item.ItemList</c> for hosts that do not have it.
-    /// The contract <see cref="Projects.IVerilogItemList"/> is implemented here so
-    /// the parser can record an on-demand parsed instance without naming a host.
+    /// Replaces the editor's <c>Item.ItemList</c>. It used to implement
+    /// <c>Projects.IVerilogItemList</c> so the parser could record an on-demand
+    /// parsed instance without naming a host; the parser names this class now.
     /// </para>
     /// </summary>
-    public class VerilogItemList : IEnumerable<VerilogItem>, Projects.IVerilogItemList
+    public class VerilogItemList : IEnumerable<VerilogItem>
     {
         private readonly Dictionary<string, VerilogItem> items = new(StringComparer.Ordinal);
         private readonly List<string> order = new();
@@ -288,14 +272,5 @@ namespace SystemVerilogCore.Data
         public IEnumerator<VerilogItem> GetEnumerator() => GetSnapShot().GetEnumerator();
 
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-
-        // ---- Projects.IVerilogItemList -----------------------------------
-        // The parser records an on-demand parsed instance here so the host's tree
-        // shows it. Additive: the editor's own list keeps its richer surface.
-
-        void Projects.IVerilogItemList.AddOrUpdate(string name, Projects.IVerilogItem item)
-        {
-            if (item is VerilogItem verilogItem) AddOrUpdate(name, verilogItem);
-        }
     }
 }

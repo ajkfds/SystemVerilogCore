@@ -33,7 +33,13 @@ namespace SystemVerilogCore.Projects
         /// <summary>
         /// The root of this project's item tree.
         /// </summary>
-        IVerilogItemTree Items { get; }
+        /// <remarks>
+        /// Named as the concrete <see cref="Data.VerilogItemProject"/>: the tree
+        /// is this assembly's and its root IS the project, so the parser asks it
+        /// directly (the item at a relative path, a file by name) instead of
+        /// going through a two-method contract.
+        /// </remarks>
+        Data.VerilogItemProject Items { get; }
 
         /// <summary>
         /// This project's parser settings, or null when none are configured.
@@ -119,42 +125,14 @@ namespace SystemVerilogCore.Projects
     /// include path has a directory prefix).</item>
     /// </list>
     /// </summary>
-    public interface IVerilogItemTree
-    {
-        /// <summary>
-        /// Returns the item at the given project-relative path, or null.
-        /// The path is '/'-separated.
-        /// </summary>
-        IVerilogItem? FindByRelativePath(string relativePath);
+    // deleted - see the note at the end of this file
 
-        /// <summary>
-        /// Returns a file item whose name matches <paramref name="fileName"/>,
-        /// or null. Used as the include fallback.
-        /// </summary>
-        IVerilogItem? FindByName(string fileName);
-    }
-
-    /// <summary>
-    /// An item in a project's tree: a folder or a file.
-    /// </summary>
-    public interface IVerilogItem
-    {
-        /// <summary>Display name (usually the file name).</summary>
-        string Name { get; }
-
-        /// <summary>Project-relative path, '/'-separated.</summary>
-        string RelativePath { get; }
-
-        /// <summary>
-        /// This item's children, or null when it has none.
-        ///
-        /// <para>
-        /// Read-only view: the parser walks the tree through it (hierarchy and
-        /// include resolution). Writing is a separate concern
-        /// (<see cref="IVerilogItemList"/>) because only one path needs it and
-        /// only the editor can service it.
-        /// </para>
-        /// </summary>
-        IVerilogItemList? Items { get; }
-    }
+    // NOTE: `IVerilogItemTree` / `IVerilogItem` / `IVerilogItemList` used to sit
+    // here. They were the parser's view of the tree because the tree lived in
+    // the editor (`CodeEditor2.Data.Item`); it is `Data.VerilogItem` now, in
+    // this assembly, and there is one host. The three contracts therefore only
+    // wrapped the class - and `IVerilogItem.Items` forced an explicit
+    // implementation that re-typed the child list. They are deleted;
+    // `IVerilogProject.Items` is a `Data.VerilogItem` and the include walk uses
+    // that class's own members.
 }

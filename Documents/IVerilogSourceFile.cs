@@ -147,25 +147,6 @@ namespace SystemVerilogCore.Documents
         bool IsSystemVerilog { get; }
 
         /// <summary>
-        /// This file's children in the project's item tree, or null when it has
-        /// none (or when the host has no item tree).
-        ///
-        /// <para>
-        /// Spelled <c>ChildItems</c> rather than <c>Items</c> on purpose: the
-        /// editor's <c>ITextFile</c> already declares <c>Items</c>, and a second
-        /// declaration would make every call site through the editor's file types
-        /// ambiguous (CS0229).
-        /// </para>
-        ///
-        /// <para>
-        /// This is the list the parser records an on-demand parsed instance
-        /// into. The write is skipped when the host has no item list (a
-        /// throw-away buffer), which is why the property is nullable.
-        /// </para>
-        /// </summary>
-        Projects.IVerilogItemList? ChildItems { get; }
-
-        /// <summary>
         /// Ensures this file has a buffer holding <paramref name="text"/>.
         ///
         /// <para>

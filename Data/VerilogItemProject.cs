@@ -26,10 +26,8 @@ namespace SystemVerilogCore.Data
     /// </summary>
     public class VerilogItemProject : VerilogItem,
         // The parser's view of a project: its item tree, its settings, the
-        // project registry and the host hooks. Implementing them here is what
-        // lets a host without the editor hand the parser a project at all.
-        Projects.IVerilogProject,
-        Projects.IVerilogItemTree
+        // project registry and the host hooks.
+        Projects.IVerilogProject
     {
         private readonly Dictionary<string, VerilogItem> itemsByRelativePath =
             new(StringComparer.OrdinalIgnoreCase);
@@ -109,7 +107,7 @@ namespace SystemVerilogCore.Data
 
         string Projects.IVerilogProject.Name => Name;
 
-        Projects.IVerilogItemTree Projects.IVerilogProject.Items => this;
+        VerilogItemProject Projects.IVerilogProject.Items => this;
 
         Verilog.VerilogProjectSettings? Projects.IVerilogProject.Settings => Settings;
 
@@ -129,27 +127,29 @@ namespace SystemVerilogCore.Data
             return string.IsNullOrEmpty(resolved) ? null : resolved;
         }
 
-        // ---- Projects.IVerilogItemTree -----------------------------------
+        // ---- include resolution ------------------------------------------
         // The two questions the parser asks the tree: "the item at this relative
-        // path" (same-folder include) and "a file with this name" (fallback when
-        // the include path has a directory prefix).
+        // path" (same-folder include, see FindByRelativePath above) and "a file
+        // with this name" (fallback when the include path has a directory
+        // prefix).
 
-        Projects.IVerilogItem? Projects.IVerilogItemTree.FindByRelativePath(string relativePath) =>
-            FindByRelativePath(relativePath);
-
-        Projects.IVerilogItem? Projects.IVerilogItemTree.FindByName(string fileName)
+        /// <summary>
+        /// A file item whose name matches <paramref name="fileName"/>, or null.
+        /// Used as the include fallback.
+        /// </summary>
+        public VerilogItem? FindByName(string fileName)
         {
             if (string.IsNullOrEmpty(fileName)) return null;
 
             foreach (VerilogItem item in Items)
             {
-                Projects.IVerilogItem? found = FindByName(item, fileName);
+                VerilogItem? found = FindByName(item, fileName);
                 if (found != null) return found;
             }
             return null;
         }
 
-        private static Projects.IVerilogItem? FindByName(VerilogItem item, string fileName)
+        private static VerilogItem? FindByName(VerilogItem item, string fileName)
         {
             if (item is VerilogItemFile
                 && string.Equals(item.Name, fileName, StringComparison.OrdinalIgnoreCase))
@@ -159,7 +159,7 @@ namespace SystemVerilogCore.Data
 
             foreach (VerilogItem child in item.Items)
             {
-                Projects.IVerilogItem? found = FindByName(child, fileName);
+                VerilogItem? found = FindByName(child, fileName);
                 if (found != null) return found;
             }
             return null;

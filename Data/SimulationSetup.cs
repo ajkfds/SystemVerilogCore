@@ -923,7 +923,7 @@ namespace SystemVerilogCore.Data
 
             // Fall back to the project's item tree, which is keyed by the same
             // project-relative path the reference recorded.
-            IVerilogItem? item = project.Items.FindByRelativePath(reference.RelativeFilePath);
+            VerilogItem? item = project.Items?.FindByRelativePath(reference.RelativeFilePath);
             if (item is IVerilogSourceFile source) return source;
 
             string? fileName = System.IO.Path.GetFileName(reference.RelativeFilePath);

@@ -1423,12 +1423,9 @@ namespace SystemVerilogCore.Verilog
                 {
                     sameFolderPath = filePath;
                 }
-                // Resolved through the UI-free item tree so the parser does not
-                // need the editor's Project/Item types. Same-folder first, then
-                // a project-wide name match (see below).
-                // Fully qualified: `Project` is the UI-free interface, but its
-                // `Items` member name collides with Data.Item.Items elsewhere.
-                SystemVerilogCore.Projects.IVerilogItemTree? items =
+                // Resolved through the project's own tree. Same-folder first,
+                // then a project-wide name match (see below).
+                SystemVerilogCore.Data.VerilogItemProject items =
                     ((SystemVerilogCore.Projects.IVerilogProject)wordPointer.ParsedDocument.Project!).Items;
                 if (items == null) return;
 
@@ -1451,9 +1448,9 @@ namespace SystemVerilogCore.Verilog
                 int filePathSlash = filePath.LastIndexOf('/');
                 if (filePathSlash >= 0) filePathNameOnly = filePath.Substring(filePathSlash + 1);
 
-                SystemVerilogCore.Projects.IVerilogItemTree tree =
+                SystemVerilogCore.Data.VerilogItemProject tree =
                     ((SystemVerilogCore.Projects.IVerilogProject)wordPointer.ParsedDocument.Project!).Items;
-                SystemVerilogCore.Projects.IVerilogItem? found =
+                SystemVerilogCore.Data.VerilogItem? found =
                     tree.FindByName(filePathNameOnly);
                 if (found != null)
                 {
