@@ -44,7 +44,7 @@ namespace SystemVerilogCore.Documents
         /// Caret-anchored hint entries for the current word (port / parameter
         /// labels shown while typing an argument).
         /// </summary>
-        public List<IVerilogPopupItem> CarletPopupItems = new();
+        public List<VerilogLabel> CarletPopupItems = new();
     }
 
     /// <summary>
@@ -61,14 +61,10 @@ namespace SystemVerilogCore.Documents
     /// signature-help string).
     /// </para>
     /// </summary>
-    public interface IVerilogPopupItem
-    {
-        /// <summary>
-        /// The hint as plain text (runs concatenated, newlines preserved). This
-        /// is what a host without rich rendering (signature help) shows.
-        /// </summary>
-        string CreateString();
-    }
+    // NOTE: this used to be the `IVerilogPopupItem` interface, implemented by
+    // `VerilogLabel` and nothing else. The contract existed only to keep the
+    // hint call sites from naming the editor's `ColorLabel`; with the editor
+    // gone there is one implementation, so the type is named directly.
 
     /// <summary>One run of a <see cref="VerilogLabel"/>.</summary>
     public readonly struct VerilogLabelRun
@@ -100,7 +96,7 @@ namespace SystemVerilogCore.Documents
     /// maps them straight back to its own colour table.
     /// </para>
     /// </summary>
-    public sealed class VerilogLabel : IVerilogPopupItem
+    public sealed class VerilogLabel
     {
         private readonly List<VerilogLabelRun> runs = new();
 

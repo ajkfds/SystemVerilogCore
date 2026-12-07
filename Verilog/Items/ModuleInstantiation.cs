@@ -463,51 +463,36 @@ namespace SystemVerilogCore.Verilog.Items
                             ?.VerilogTextDocument?.CreateString()
                             ?? baseFile.VerilogTextDocument?.CreateString()
                             ?? string.Empty;
-                        SystemVerilogCore.Verilog.ParsedDocument? instanceParsed =
-                            await SystemVerilogCore.Parsing.ParseEngine.ParseInstanceAsync(
-                                instanceText,
-                                baseFile,
-                                moduleInstantiation.SourceName,
-                                moduleInstantiation.ParameterOverrides,
-                                word.CancellationToken);
+                        // The CALL is what matters: ParseInstanceAsync registers
+                        // the result in the file's instance cache, and
+                        // GetInstancedBuildingBlock below reads it back from
+                        // there. The returned document is therefore discarded.
+                        await SystemVerilogCore.Parsing.ParseEngine.ParseInstanceAsync(
+                            instanceText,
+                            baseFile,
+                            moduleInstantiation.SourceName,
+                            moduleInstantiation.ParameterOverrides,
+                            word.CancellationToken);
 
-                        // Record the instance in the project's item tree, which is
-                        // UI-free now: the PARSER does this itself, with no host hook
-                        // and no editor item type. The node carries the
-                        // instantiation (hence the overrides) and the parse result,
-                        // which is what the readers - the hierarchy, the click path,
-                        // the simulation setup - look up by name. Hosts only learn
-                        // that the tree changed and rebuild their own view.
+                        // NOTE: an instance node used to be built here and then
+                        // "recorded" through `IVerilogInstanceRecorder`, with
+                        // `IVerilogPresentationNotifier` announcing the change.
+                        // Nothing in the solution ever implemented either
+                        // contract, so both casts produced null and both calls
+                        // were silent no-ops: the node was allocated and dropped
+                        // on every parse.
                         //
-                        // Recorded even when the parse produced nothing: the node is
-                        // still what a name lookup has to find, and the expand path
-                        // re-parses an instance whose ParsedResult is null. Skipping
-                        // it made the instance invisible for a reason the tree could
-                        // not express.
-                        SystemVerilogCore.Data.VerilogInstanceItem instanceNode = new()
-                        {
-                            ID = moduleInstantiation.Name,
-                            Name = moduleInstantiation.Name,
-                            RelativePath = baseFile.FileRelativePath,
-                            InstantiatingItem = moduleInstantiation,
-                            InstancedBuildingBlockName = moduleInstantiation.SourceName,
-                            InstancedBuildingBlock = instanceParsed?.Root?.BuildingBlocks
-                                .TryGetValue(moduleInstantiation.SourceName, out BuildingBlock? block) == true
-                                ? block
-                                : null,
-                            ParsedResult = instanceParsed,
-                        };
-
-                        // Recorded under the file that DECLARES the module (its
-                        // instances live there), through the recorder contract:
-                        // the host decides where its tree keeps them, and the
-                        // declaration itself is announced so each host rebuilds
-                        // its own view.
-                        (baseFile as SystemVerilogCore.Documents.IVerilogInstanceRecorder)
-                            ?.RecordInstance(instanceNode);
-                        (word.RootParsedDocument.File
-                            as SystemVerilogCore.Documents.IVerilogPresentationNotifier)
-                            ?.NotifyPresentationChanged();
+                        // The hierarchy does not need that write. Both hosts
+                        // derive instance nodes on demand from the parse result
+                        // (`VerilogTreeBuilder` -> `CreateModuleInstance`), and
+                        // that path de-duplicates by name - which is why the
+                        // per-instance parse only has to be registered through
+                        // `GetInstancedBuildingBlock` below.
+                        //
+                        // The dead contracts are deleted rather than re-implemented,
+                        // because deleting them keeps the behaviour identical. A
+                        // host that really wants a parse-time record should add it
+                        // together with the caller that reads it.
 
                         effectiveModule = sourceProjectProperty.GetInstancedBuildingBlock(moduleInstantiation) as Module;
                     }

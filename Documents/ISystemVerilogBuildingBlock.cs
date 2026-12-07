@@ -27,7 +27,7 @@ namespace SystemVerilogCore.Documents
        /// UI-agnostic autocomplete candidates for symbols declared in this
        /// block. Hosts convert them into their own presentation objects.
        /// </summary>
-       IReadOnlyList<ISystemVerilogAutocompleteItem> AutocompleteItems { get; }
+       IReadOnlyList<SystemVerilogAutocompleteItem> AutocompleteItems { get; }
     }
 
     public enum SystemVerilogBuildingBlockKind

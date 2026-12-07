@@ -66,7 +66,7 @@ namespace SystemVerilogCore.Completion
 
             List<SignatureEntry> entries = new List<SignatureEntry>();
             HashSet<string> seen = new HashSet<string>();
-            foreach (IVerilogPopupItem item in context.CarletPopupItems)
+            foreach (VerilogLabel item in context.CarletPopupItems)
             {
                 if (item == null) continue;
                 string label = item.CreateString();

@@ -20,7 +20,7 @@ semantics without taking a dependency on a UI toolkit.
 | `SystemVerilogCore.Data` | **The item tree**: `VerilogItem`, `VerilogInstanceItem`, `VerilogItemProject`, `VerilogItemFactory`, `VerilogTreeUpdater`. This is what the RTL Hierarchy renders. |
 | `SystemVerilogCore.Tree` | `IVerilogTreeNode`, `VerilogTreeBuilder` - the shape the hierarchy builder walks. |
 | `SystemVerilogCore.Parsing` | `ParseEngine`, `VerilogParser`, `IParsedDocument`, `VerilogParseMode`. UI-free: the LSP host parses through this. |
-| `SystemVerilogCore.Documents` | `ISystemVerilogFile`, `ISystemVerilogDocument`, `ISystemVerilogBuildingBlock`, `ISystemVerilogNamedElement`, `ISystemVerilogCodeDocument`, `HoverContent`, `IHoverContentProvider`, `SystemVerilogRange` / `SystemVerilogPosition`. |
+| `SystemVerilogCore.Documents` | `ISystemVerilogFile`, `ISystemVerilogDocument`, `ISystemVerilogBuildingBlock`, `ISystemVerilogNamedElement`, `EditableTextDocument`, `HoverContent`, `IHoverContentProvider`, `SystemVerilogRange` / `SystemVerilogPosition`. |
 | `SystemVerilogCore.Diagnostics` | `ISystemVerilogDiagnostic`, `SystemVerilogSeverity`, `DiagnosticCodeMap`. |
 | `SystemVerilogCore.Menus` | `HierarchyMenuCatalog` (the node menu, as data), `NavigateNodeMenuBuilder`, `HierarchyMenuManifest` (writes `package.json`), `BadgeIconGenerator`. |
 | `SystemVerilogCore.Snippets` | `SnippetProvider`, `ToolMenuCatalog` / `ToolMenuBuilder`, and the snippet builders. **The text is generated here**, for both hosts. |
@@ -33,12 +33,39 @@ semantics without taking a dependency on a UI toolkit.
 The interfaces deliberately do **not** expose:
 
 - `Avalonia.*` or any other UI type
-- `AvaloniaEdit.*` (a host's text document is hidden behind
-  `ISystemVerilogCodeDocument`)
+- `AvaloniaEdit.*` (a host's text document is `EditableTextDocument`)
 - JSON serialisation attributes on the contract types (the `Ui` / menu DTOs do
   carry them, because they cross the LSP boundary)
 - A `Dispatcher`: a change is announced (`VerilogItem.PresentationChanged`) and
   the subscriber decides how to surface it
+
+## Interfaces only where a second implementation exists
+
+The `Documents` folder used to be a wall of one-implementation interfaces. They
+were written when the desktop editor was a second host in the same solution: a
+contract was the seam that kept the parser from naming the editor's
+`CodeDocument` / `VerilogFile` / `ColorLabel`.
+
+**The editor is now a separate repository, and this repository has one host.**
+So a contract whose only implementor is a type in this assembly buys nothing -
+it adds a cast and hides the type the reader needs. Those were removed:
+
+| Removed | Why | Replacement |
+|---|---|---|
+| `ISystemVerilogCodeDocument` | one implementor | `EditableTextDocument` |
+| `ISystemVerilogAutocompleteItem` | one implementor | `SystemVerilogAutocompleteItem` |
+| `IVerilogPopupItem` | one implementor | `VerilogLabel` |
+| `IVerilogColorPalette` | **zero** implementors | `VerilogColorType` byte |
+| `IVerilogHierarchyNode` | **zero** implementors | (nothing read it) |
+| `IVerilogSourceFileInstanceView` | **zero** implementors | (the unwrap was identity) |
+| `IVerilogInstanceRecorder` | **zero** implementors | `IVerilogSourceFile.ChildItems` |
+| `IVerilogPresentationNotifier` | **zero** implementors | `VerilogItem.NotifyPresentationChanged` |
+
+**The rule going forward:** an interface in this assembly needs a second
+implementation (a test double, or a host type that really differs). Otherwise
+use the class. `IVerilogSourceFile` stays because the parser genuinely must not
+know how a host stores its buffer; `ISystemVerilogNamedElement` stays because
+tests implement it.
 
 ## Package references
 

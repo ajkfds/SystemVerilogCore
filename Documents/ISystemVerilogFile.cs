@@ -20,7 +20,7 @@ namespace SystemVerilogCore
         bool IsSystemVerilog { get; }
 
         /// <summary>The current code document behind this file.</summary>
-        ISystemVerilogCodeDocument CodeDocument { get; }
+        EditableTextDocument CodeDocument { get; }
 
         /// <summary>
         /// Building blocks declared at the top level of this file. Always

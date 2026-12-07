@@ -19,10 +19,11 @@ namespace SystemVerilogCore.Documents
     /// </list>
     ///
     /// <para>
-    /// <see cref="ISystemVerilogCodeDocument"/> (the read-only surface used by
-    /// symbol queries) is a separate, narrower interface: consumers that only
-    /// read text should depend on that one, while the parser needs this one
-    /// because it also writes colour spans.
+    /// <c>EditableTextDocument</c> is the buffer a host actually owns: it is
+    /// the read-only surface symbol queries use AND it keeps the colour spans,
+    /// fold regions and version the parser writes. There is no separate
+    /// read-only interface any more - it had one implementation, so callers
+    /// name the type.
     /// </para>
     /// </summary>
     public interface IVerilogTextDocument
@@ -60,7 +61,7 @@ namespace SystemVerilogCore.Documents
         /// Records that <paramref name="length"/> characters from
         /// <paramref name="index"/> are painted with the palette entry
         /// <paramref name="colorIndex"/> (an index into the host's colour
-        /// palette, see <c>IVerilogColorPalette</c>).
+        /// palette, see <see cref="VerilogColorType"/>).
         /// </summary>
         void SetColorAt(int index, byte colorIndex, int length);
 
@@ -286,11 +287,9 @@ namespace SystemVerilogCore.Documents
     /// pass <c>(byte)colorType</c> straight through.
     /// </para>
     /// </summary>
-    public interface IVerilogColorPalette
-    {
-        /// <summary>Maps a semantic category to its palette index.</summary>
-        byte ColorIndex(VerilogColorType colorType);
-    }
+    // NOTE: `IVerilogColorPalette` used to sit here. Nothing ever implemented
+    // it - the parser writes the palette slot as a raw byte and each host maps
+    // that to its own colour table - so it was a contract with no implementors.
 
     /// <summary>
     /// Semantic colour categories the parser distinguishes.

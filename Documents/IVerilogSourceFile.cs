@@ -152,10 +152,9 @@ namespace SystemVerilogCore.Documents
         /// </para>
         ///
         /// <para>
-        /// Prefer <see cref="IVerilogInstanceRecorder"/> for the one write the
-        /// parser makes: that contract says what is being recorded, and a host
-        /// whose tree is not this file's can answer it without pretending to have
-        /// an item list.
+        /// This is the list the parser records an on-demand parsed instance
+        /// into. The write is skipped when the host has no item list (a
+        /// throw-away buffer), which is why the property is nullable.
         /// </para>
         /// </summary>
         Projects.IVerilogItemList? ChildItems { get; }

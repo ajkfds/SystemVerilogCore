@@ -32,7 +32,7 @@ namespace SystemVerilogCore.Documents
     /// unchanged.
     /// </para>
     /// </summary>
-    public sealed class EditableTextDocument : IVerilogTextDocument, ISystemVerilogCodeDocument
+    public sealed class EditableTextDocument : IVerilogTextDocument
     {
         private string text;
         private int[] lineStarts;

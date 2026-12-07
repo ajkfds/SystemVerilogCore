@@ -1178,18 +1178,16 @@ namespace SystemVerilogCore.Data
         /// The source file behind <paramref name="file"/>.
         /// </summary>
         /// <remarks>
-        /// An instance is a view over its source file (it shares the buffer and the
-        /// parse results), and a simulator compiles SOURCE files - an instance
-        /// wrapper has no path of its own - so everything that goes into
-        /// <see cref="Files"/> or <see cref="IncludeFiles"/> passes through here.
+        /// A simulator compiles SOURCE files, and an instance wrapper has no path
+        /// of its own, so everything that goes into <see cref="Files"/> or
+        /// <see cref="IncludeFiles"/> passes through here.
+        ///
+        /// <para>
+        /// This used to unwrap an <c>IVerilogSourceFileInstanceView</c> first.
+        /// Nothing ever implemented that contract, so the branch could not run -
+        /// the call is the identity it always was. Removed with the contract.
+        /// </para>
         /// </remarks>
-        private static IVerilogSourceFile GetSourceFile(IVerilogSourceFile file)
-        {
-            if (file is IVerilogSourceFileInstanceView view && view.SourceFile is { } source)
-            {
-                return source;
-            }
-            return file;
-        }
+        private static IVerilogSourceFile GetSourceFile(IVerilogSourceFile file) => file;
     }
 }
