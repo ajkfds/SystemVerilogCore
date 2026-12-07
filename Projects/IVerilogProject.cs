@@ -82,14 +82,19 @@ namespace SystemVerilogCore.Projects
         /// <c>include</c> directives, or null when this host cannot make them.
         ///
         /// <para>
-        /// The include wrapper is a host concept (the editor's is an item-tree
-        /// node with a project and a parent file), so the parser asks the host
-        /// to create one instead of naming the editor's factory. A host with no
+        /// The include wrapper is an item-tree node, so the parser asks the
+        /// project for a factory rather than building one itself. A host with no
         /// item tree returns null and the parser reports the include as
         /// unresolved.
         /// </para>
+        ///
+        /// <para>
+        /// Named as the concrete <see cref="Data.VerilogIncludeFileFactory"/>:
+        /// it is the only factory, and it registers into a
+        /// <see cref="Data.VerilogItemProject"/> tree.
+        /// </para>
         /// </summary>
-        Documents.IVerilogIncludeFileFactory? IncludeFileFactory { get; }
+        Data.VerilogIncludeFileFactory? IncludeFileFactory { get; }
 
         /// <summary>
         /// The absolute path of <paramref name="relativePath"/> under this

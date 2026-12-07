@@ -50,7 +50,7 @@ namespace SystemVerilogCore.Data
         /// Creates the include instances the parser records for
         /// <c>include</c> directives, or null when this host makes none.
         /// </summary>
-        public Documents.IVerilogIncludeFileFactory? IncludeFileFactory { get; set; }
+        public VerilogIncludeFileFactory? IncludeFileFactory { get; set; }
 
         /// <summary>
         /// Absolute root directory, or an empty string when unknown. Relative
@@ -121,7 +121,7 @@ namespace SystemVerilogCore.Data
 
         Parsing.IVerilogDiagnosticLog? Projects.IVerilogProject.Log => Log;
 
-        Documents.IVerilogIncludeFileFactory? Projects.IVerilogProject.IncludeFileFactory =>
+        VerilogIncludeFileFactory? Projects.IVerilogProject.IncludeFileFactory =>
             IncludeFileFactory;
 
         /// <summary>

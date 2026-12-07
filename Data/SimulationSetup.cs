@@ -660,7 +660,7 @@ namespace SystemVerilogCore.Data
 
                 // Headers this file includes: they are not compiled, but their
                 // directories go on the include path.
-                foreach (IVerilogIncludeFile include in parsedDocument.IncludeFiles.Values)
+                foreach (VerilogIncludeFile include in parsedDocument.IncludeFiles.Values)
                 {
                     AppendIncludeFile(include, setup);
                 }
@@ -1046,7 +1046,7 @@ namespace SystemVerilogCore.Data
         }
 
         /// <summary>Collects one include header and the directory it lives in.</summary>
-        private static void AppendIncludeFile(IVerilogIncludeFile include, SimulationSetup setup)
+        private static void AppendIncludeFile(VerilogIncludeFile include, SimulationSetup setup)
         {
             IVerilogSourceFile? source = include.SourceFile;
             if (source == null) return;

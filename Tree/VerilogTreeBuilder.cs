@@ -70,7 +70,7 @@ namespace SystemVerilogCore.Tree
             // Include headers and imported packages come first: the editor's
             // NavigatePanel shows them above the instantiations, and the VS Code
             // tree has to look the same.
-            foreach (IVerilogIncludeFile include in parsed.IncludeFiles.Values)
+            foreach (Data.VerilogIncludeFile include in parsed.IncludeFiles.Values)
             {
                 IVerilogTreeNode? header = factory.CreateHeader(parent, include);
                 if (header != null) children.Add(header);

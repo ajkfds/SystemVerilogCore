@@ -330,15 +330,10 @@ namespace SystemVerilogCore.Documents
     // interface of this shape would be a lie. It will be designed in the stage
     // that rewrites the hint call sites, where the real shape is in scope.
 
-    // NOTE: the project / `include` resolution surface is intentionally NOT
-    // abstracted yet.
-    //
-    // `WordScanner.parseInclude` resolves an include target through
-    // `CodeEditor2.Data.Project.FindItems` / `SearchFile` and then builds the
-    // header instance through `Data.VerilogHeaderInstance.Create`, which takes
-    // `CodeEditor2.Data.Item` / `TextFile` and registers into the parsed
-    // document's IncludeFiles table. A guessed interface here would not match
-    // that shape, so it is left for the stage that actually rewrites the
-    // include path (stage 3), where the real call sites are in scope and can
-    // validate the design.
+    // NOTE: `IVerilogIncludeFile` / `IVerilogIncludeFileFactory` used to sit in
+    // this folder. They existed only because the editor's include node was a
+    // different type (an `InstanceTextFile` with an item-tree node), so the
+    // parser needed a narrow view plus distinct member names to avoid CS0229.
+    // The include wrapper is `Data.VerilogIncludeFile` now and this repository
+    // has one host, so both were deleted and the class is named directly.
 }

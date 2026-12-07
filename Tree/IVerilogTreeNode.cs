@@ -154,6 +154,6 @@ namespace SystemVerilogCore.Tree
         IVerilogTreeNode? CreateImportedPackage(IVerilogTreeNode parent, string packageName);
 
         /// <summary>Creates the node for an include.</summary>
-        IVerilogTreeNode? CreateHeader(IVerilogTreeNode parent, IVerilogIncludeFile include);
+        IVerilogTreeNode? CreateHeader(IVerilogTreeNode parent, Data.VerilogIncludeFile include);
     }
 }

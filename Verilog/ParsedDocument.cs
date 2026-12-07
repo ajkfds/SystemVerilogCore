@@ -281,8 +281,8 @@ namespace SystemVerilogCore.Verilog
         /// </para>
         /// </summary>
         [JsonIgnore]
-        public Dictionary<string, SystemVerilogCore.Documents.IVerilogIncludeFile> IncludeFiles =
-            new Dictionary<string, SystemVerilogCore.Documents.IVerilogIncludeFile>();
+        public Dictionary<string, SystemVerilogCore.Data.VerilogIncludeFile> IncludeFiles =
+            new Dictionary<string, SystemVerilogCore.Data.VerilogIncludeFile>();
         [JsonIgnore]
         public Dictionary<string, Macro> Macros = new Dictionary<string, Macro>();
         
@@ -346,13 +346,6 @@ namespace SystemVerilogCore.Verilog
             }
         }
 
-        public void ReloadIncludeFiles()
-        {
-            foreach (SystemVerilogCore.Documents.IVerilogIncludeFile includeFile in IncludeFiles.Values)
-            {
-                includeFile.CloseInclude();
-            }
-        }
 
         private SystemVerilogCore.Documents.IVerilogTextDocument verilogDocument = null!;
 

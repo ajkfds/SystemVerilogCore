@@ -2030,12 +2030,12 @@ namespace SystemVerilogCore.Verilog
             }
             else
             {
-                SystemVerilogCore.Documents.IVerilogIncludeFile? vhInstance = null;
+                SystemVerilogCore.Data.VerilogIncludeFile? vhInstance = null;
                 // When including outside the module, prototype parse is not performed, so only this part is executed.
 
                 // get vhInstance parsed @ prototype
                 IndexReference currentIndex = CreateIndexReference();
-                foreach (SystemVerilogCore.Documents.IVerilogIncludeFile vh in wordPointer.ParsedDocument.IncludeFiles.Values)
+                foreach (SystemVerilogCore.Data.VerilogIncludeFile vh in wordPointer.ParsedDocument.IncludeFiles.Values)
                 {
                     if (vh.InstancedReference is IndexReference reference && currentIndex.IsSameAs(reference))
                     {
@@ -2044,7 +2044,7 @@ namespace SystemVerilogCore.Verilog
                 }
                 if (vhInstance != null)
                 {
-                    newParsedDocument = vhInstance.IncludeParsedDocument as ParsedDocument;
+                    newParsedDocument = vhInstance.ParsedDocument as ParsedDocument;
                 }
                 if (newParsedDocument == null)
                 {
@@ -2158,10 +2158,10 @@ namespace SystemVerilogCore.Verilog
             // tree) reports the include as unresolved - the parser must not fall
             // back to a concrete host type here, because that is exactly what
             // kept this file bound to the editor assembly.
-            SystemVerilogCore.Documents.IVerilogIncludeFileFactory? factory =
+            SystemVerilogCore.Data.VerilogIncludeFileFactory? factory =
                 project.IncludeFileFactory;
 
-            SystemVerilogCore.Documents.IVerilogIncludeFile? vhInstance = factory?.Create(
+            SystemVerilogCore.Data.VerilogIncludeFile? vhInstance = factory?.Create(
                 relativeFilePath, name, rootFile, CreateIndexReference(), id);
 
             if (vhInstance == null)
@@ -2174,13 +2174,13 @@ namespace SystemVerilogCore.Verilog
 
 
 
-            if (!wordPointer.ParsedDocument.IncludeFiles.ContainsKey(vhInstance.IncludeId))
+            if (!wordPointer.ParsedDocument.IncludeFiles.ContainsKey(vhInstance.ID))
             {
-                wordPointer.ParsedDocument.IncludeFiles.Add(vhInstance.IncludeId, vhInstance);
+                wordPointer.ParsedDocument.IncludeFiles.Add(vhInstance.ID, vhInstance);
             }
             else
             {
-                vhInstance = wordPointer.ParsedDocument.IncludeFiles[vhInstance.IncludeId];
+                vhInstance = wordPointer.ParsedDocument.IncludeFiles[vhInstance.ID];
             }
 
             // The item-tree parent is NOT set here: that is the editor's

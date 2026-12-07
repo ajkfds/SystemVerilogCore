@@ -144,23 +144,23 @@ namespace SystemVerilogCore.Data
         }
 
         public IVerilogTreeNode? CreateHeader(
-            IVerilogTreeNode parent, IVerilogIncludeFile include)
+            IVerilogTreeNode parent, VerilogIncludeFile include)
         {
             if (include == null) return null;
 
-            string relativePath = include.SourceFile?.FileRelativePath ?? include.IncludeId;
+            string relativePath = include.SourceFile?.FileRelativePath ?? include.ID;
             return Adopt(parent, new VerilogIncludeFile
             {
-                ID = include.IncludeId,
+                ID = include.ID,
                 Name = Path.GetFileName(relativePath),
                 RelativePath = relativePath,
                 Project = project,
                 SourceFile = include.SourceFile,
-                ParsedDocument = include.IncludeParsedDocument,
+                ParsedDocument = include.ParsedDocument,
                 InstancedReference = include.InstancedReference,
                 // The include carries its own parse result, which is what the
                 // tree node's ParsedResult answers with.
-                ParsedResult = include.IncludeParsedDocument,
+                ParsedResult = include.ParsedDocument,
             });
         }
 
