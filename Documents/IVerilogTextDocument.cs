@@ -316,59 +316,10 @@ namespace SystemVerilogCore.Documents
         CommentAnnotation = 12,
     }
 
-    /// <summary>
-    /// One autocomplete candidate produced by the parser.
-    ///
-    /// <para>
-    /// Mirrors the editor's <c>AutocompleteItem</c> in the only fields the
-    /// parser actually fills in: the label, the palette index used to colour
-    /// it, and an optional icon path. Hosts turn this into their own
-    /// presentation object.
-    /// </para>
-    /// </summary>
-    public interface IVerilogAutocompleteItem
-    {
-        /// <summary>Text shown in the candidate list.</summary>
-        string Label { get; }
-
-        /// <summary>
-        /// Text to insert when the candidate is accepted.
-        ///
-        /// <para>
-        /// Usually the same as <see cref="Label"/>, but not always: a module
-        /// name expands to a whole instantiation, and a block keyword expands to
-        /// its begin/end skeleton. Keeping the two separate means a host can
-        /// insert the right text without re-deriving it from the label, which is
-        /// what the editor's candidate types currently do inside their
-        /// <c>ApplyAsync</c>.
-        /// </para>
-        ///
-        /// <para>
-        /// This is the plain text; a host that supports tab stops renders them
-        /// itself (the editor keeps a highlight list, VS Code uses snippets).
-        /// </para>
-        /// </summary>
-        string InsertText { get; }
-
-        /// <summary>Palette index for the label colour.</summary>
-        byte ColorIndex { get; }
-
-        /// <summary>Optional icon asset path (host-specific), or null.</summary>
-        string? IconPath { get; }
-
-        /// <summary>
-        /// What kind of thing the candidate names (keyword, variable, module,
-        /// ...).
-        ///
-        /// <para>
-        /// Hosts need this to pick their own presentation - the language server
-        /// maps it to an LSP <c>CompletionItemKind</c>, the editor to its popup
-        /// icon. Keeping it on the contract means neither has to infer the kind
-        /// from the label or reach into the parser's concrete candidate type.
-        /// </para>
-        /// </summary>
-        SystemVerilogAutocompleteItemKind Kind { get; }
-    }
+    // NOTE: `IVerilogAutocompleteItem` used to sit here, with two
+    // implementations that differed only in whether `InsertText` was the label
+    // or an expansion. It is now one class, `VerilogAutocompleteCandidate`,
+    // with an optional `insertText` argument and a derived `IsSnippet`.
 
     // NOTE: the caret-hint ("popup") surface is intentionally NOT abstracted.
     //

@@ -79,7 +79,7 @@ namespace SystemVerilogCore.Completion
 
             List<CompletionEntry> entries = new List<CompletionEntry>();
             HashSet<string> seen = new HashSet<string>();
-            foreach (IVerilogAutocompleteItem contractItem in context.AutoCompleteItems)
+            foreach (VerilogAutocompleteCandidate contractItem in context.AutoCompleteItems)
             {
                 if (contractItem == null) continue;
                 string text = contractItem.Label;
@@ -110,17 +110,17 @@ namespace SystemVerilogCore.Completion
 
                 // The candidate may already carry its expansion (a module name
                 // expands to a whole instantiation, a block keyword to its
-                // skeleton). VerilogSnippetCandidate reports that text directly,
-                // so a UI-free host gets the same insertion the editor performs
-                // without asking the snippet code again.
-                if (contractItem is VerilogSnippetCandidate snippetCandidate)
+                // skeleton). `IsSnippet` says so, and `InsertText` holds that
+                // text, so a UI-free host gets the same insertion the editor
+                // performs without asking the snippet code again.
+                if (contractItem.IsSnippet)
                 {
                     entries.Add(new CompletionEntry
                     {
                         Text = text,
                         Kind = kind,
                         Detail = detail,
-                        InsertText = snippetCandidate.InsertText,
+                        InsertText = contractItem.InsertText,
                         InsertTextFormat = 2, // Snippet
                     });
                     continue;

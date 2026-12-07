@@ -38,7 +38,7 @@ namespace SystemVerilogCore.Documents
         /// <summary>
         /// Candidates for the current word (the autocomplete popup menu).
         /// </summary>
-        public List<IVerilogAutocompleteItem> AutoCompleteItems = new();
+        public List<VerilogAutocompleteCandidate> AutoCompleteItems = new();
 
         /// <summary>
         /// Caret-anchored hint entries for the current word (port / parameter

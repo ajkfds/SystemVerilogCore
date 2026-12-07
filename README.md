@@ -55,11 +55,15 @@ it adds a cast and hides the type the reader needs. Those were removed:
 | `ISystemVerilogCodeDocument` | one implementor | `EditableTextDocument` |
 | `ISystemVerilogAutocompleteItem` | one implementor | `SystemVerilogAutocompleteItem` |
 | `IVerilogPopupItem` | one implementor | `VerilogLabel` |
+| `IVerilogAutocompleteItem` + `VerilogSnippetCandidate` | two types differing only in `InsertText` | `VerilogAutocompleteCandidate` (optional `insertText`, derived `IsSnippet`) |
+| `IVerilogSetupFileSettings` | one implementor, never used polymorphically | the members on `VerilogProjectSettings` |
 | `IVerilogColorPalette` | **zero** implementors | `VerilogColorType` byte |
 | `IVerilogHierarchyNode` | **zero** implementors | (nothing read it) |
 | `IVerilogSourceFileInstanceView` | **zero** implementors | (the unwrap was identity) |
-| `IVerilogInstanceRecorder` | **zero** implementors | `IVerilogSourceFile.ChildItems` |
+| `IVerilogInstanceRecorder` | **zero** implementors | (the node was built and dropped) |
 | `IVerilogPresentationNotifier` | **zero** implementors | `VerilogItem.NotifyPresentationChanged` |
+| `IVerilogProjectResolver` | **zero** implementors | `IVerilogProject.ResolveProject` |
+| `IVerilogSerializableProjectSettings` | **zero** implementors | (the editor's write path) |
 
 **The rule going forward:** an interface in this assembly needs a second
 implementation (a test double, or a host type that really differs). Otherwise

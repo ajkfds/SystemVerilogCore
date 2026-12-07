@@ -427,7 +427,7 @@ namespace SystemVerilogCore.Verilog
             return SystemVerilogAutocompleteItemKind.Keyword;
         }
 
-        private void appendMacro(Func<IVerilogAutocompleteItem, bool> filter)
+        private void appendMacro(Func<VerilogAutocompleteCandidate, bool> filter)
         {
             if (parsedDocument.ProjectProperty == null) return;
             foreach (string macro in parsedDocument.ProjectProperty.Macros.Keys)
@@ -461,7 +461,7 @@ namespace SystemVerilogCore.Verilog
         /// </para>
         /// </summary>
         private void AddCandidate(
-            Func<IVerilogAutocompleteItem, bool> filter,
+            Func<VerilogAutocompleteCandidate, bool> filter,
             string label,
             VerilogColorType colorType,
             SystemVerilogAutocompleteItemKind kind,
@@ -491,7 +491,7 @@ namespace SystemVerilogCore.Verilog
         //        if (filter(acItem)) AutoCompleteItems.Add(acItem);
         //    }
         //}
-        private void appendSystemTask(Func<IVerilogAutocompleteItem, bool> filter)
+        private void appendSystemTask(Func<VerilogAutocompleteCandidate, bool> filter)
         {
             if (!CandidateWord.StartsWith("$")) return;
             if (parsedDocument.ProjectProperty == null) return;
@@ -502,7 +502,7 @@ namespace SystemVerilogCore.Verilog
                 AddCandidate(filter, key, VerilogColorType.Keyword, SystemVerilogAutocompleteItemKind.Task);
             }
         }
-        private void appendSystemFunction(Func<IVerilogAutocompleteItem, bool> filter)
+        private void appendSystemFunction(Func<VerilogAutocompleteCandidate, bool> filter)
         {
             if (!CandidateWord.StartsWith("$")) return;
             if (parsedDocument.ProjectProperty == null) return;
@@ -513,7 +513,7 @@ namespace SystemVerilogCore.Verilog
                 AddCandidate(filter, key, VerilogColorType.Keyword, SystemVerilogAutocompleteItemKind.Function);
             }
         }
-        public void AppendModuleInstanceSnippets(Func<IVerilogAutocompleteItem, bool> filter)
+        public void AppendModuleInstanceSnippets(Func<VerilogAutocompleteCandidate, bool> filter)
         {
             // CandidateWord.Length > 1: the candidate list would otherwise show
             // every module in the project after a single keystroke at the start
@@ -530,14 +530,14 @@ namespace SystemVerilogCore.Verilog
                     // which the parser cannot express (port connections, tab stops).
                     // The host builds that candidate; a host without the expansion
                     // contributes nothing here.
-                    IVerilogAutocompleteItem? candidate =
+                    VerilogAutocompleteCandidate? candidate =
                         projectProperty.CreateModuleInstanceCandidate(moduleName);
                     if (candidate != null && filter(candidate)) AutoCompleteItems.Add(candidate);
                 }
             }
 
         }
-        private void appendKeyword(Func<IVerilogAutocompleteItem, bool> filter)
+        private void appendKeyword(Func<VerilogAutocompleteCandidate, bool> filter)
         {
             // Keywords, including the block-opening ones whose insertion text is a
             // skeleton: the host builds those (see CreateKeywordCandidate), and the
@@ -547,7 +547,7 @@ namespace SystemVerilogCore.Verilog
                 parsedDocument.SystemVerilog, filter);
         }
 
-        private void appendNamedElements(Func<IVerilogAutocompleteItem, bool> filter)
+        private void appendNamedElements(Func<VerilogAutocompleteCandidate, bool> filter)
         {
             if (NamedElement == null)
             {
@@ -572,7 +572,7 @@ namespace SystemVerilogCore.Verilog
             return;
         }
 
-        public void appendItemsUpward(NameSpace nameSpace, Func<IVerilogAutocompleteItem, bool> filter)
+        public void appendItemsUpward(NameSpace nameSpace, Func<VerilogAutocompleteCandidate, bool> filter)
         {
             foreach (INamedElement subElement in nameSpace.NamedElements.Values)
             {

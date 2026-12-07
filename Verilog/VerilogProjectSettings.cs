@@ -12,7 +12,6 @@ namespace SystemVerilogCore.Verilog
     /// </summary>
     public class VerilogProjectSettings :
         Projects.IVerilogProjectSettings,
-        Projects.IVerilogSetupFileSettings,
         IVerilogParserSettings
     {
         // ---- IVerilogProjectSettings -------------------------------------
@@ -447,25 +446,25 @@ namespace SystemVerilogCore.Verilog
         /// The candidate that inserts a whole module instantiation when accepted,
         /// or null when this host has no such expansion.
         /// </summary>
-        public Func<string, Documents.IVerilogAutocompleteItem?>? ModuleInstanceCandidateFactory { get; set; }
+        public Func<string, Documents.VerilogAutocompleteCandidate?>? ModuleInstanceCandidateFactory { get; set; }
 
         /// <summary>
         /// The candidate for a block-opening keyword whose insertion text is a
         /// skeleton, or null when this host does not expand keywords.
         /// </summary>
-        public Func<string, Documents.IVerilogAutocompleteItem?>? KeywordCandidateFactory { get; set; }
+        public Func<string, Documents.VerilogAutocompleteCandidate?>? KeywordCandidateFactory { get; set; }
 
         /// <summary>
         /// Appends every keyword candidate matching the caret's candidate word.
         /// The default is the parser's own keyword list.
         /// </summary>
         public Action<
-            List<Documents.IVerilogAutocompleteItem>,
+            List<Documents.VerilogAutocompleteCandidate>,
             string,
             int,
             int,
             bool,
-            Func<Documents.IVerilogAutocompleteItem, bool>>? KeywordCandidateAppender { get; set; }
+            Func<Documents.VerilogAutocompleteCandidate, bool>>? KeywordCandidateAppender { get; set; }
 
         /// <summary>
         /// Resolves the completion target at <paramref name="index"/>. The default
@@ -478,7 +477,7 @@ namespace SystemVerilogCore.Verilog
             (NameSpace? NameSpace, INamedElement? Element, string Candidate, int CandidateStartIndex)>?
             AutoCompleteTargetResolver { get; set; }
 
-        Documents.IVerilogAutocompleteItem? IVerilogParserSettings.CreateModuleInstanceCandidate(
+        Documents.VerilogAutocompleteCandidate? IVerilogParserSettings.CreateModuleInstanceCandidate(
             string moduleName) =>
             ModuleInstanceCandidateFactory?.Invoke(moduleName)
             // Default: a snippet candidate that inserts a whole instantiation.
@@ -488,16 +487,16 @@ namespace SystemVerilogCore.Verilog
             ?? Snippets.SnippetBuilder.CreateModuleInstanceCandidate(
                 this, moduleName);
 
-        Documents.IVerilogAutocompleteItem? IVerilogParserSettings.CreateKeywordCandidate(
+        Documents.VerilogAutocompleteCandidate? IVerilogParserSettings.CreateKeywordCandidate(
             string keyword) => KeywordCandidateFactory?.Invoke(keyword);
 
         void IVerilogParserSettings.AppendKeywordCandidates(
-            List<Documents.IVerilogAutocompleteItem> items,
+            List<Documents.VerilogAutocompleteCandidate> items,
             string candidate,
             int candidateStartIndex,
             int lineStartIndex,
             bool systemVerilog,
-            Func<Documents.IVerilogAutocompleteItem, bool> itemFilter)
+            Func<Documents.VerilogAutocompleteCandidate, bool> itemFilter)
         {
             if (KeywordCandidateAppender != null)
             {
@@ -715,9 +714,9 @@ namespace SystemVerilogCore.Verilog
         /// starts with <paramref name="candidate"/>.
         /// </summary>
         private static void AppendDefaultKeywordCandidates(
-            List<Documents.IVerilogAutocompleteItem> items,
+            List<Documents.VerilogAutocompleteCandidate> items,
             string candidate,
-            Func<Documents.IVerilogAutocompleteItem, bool> itemFilter)
+            Func<Documents.VerilogAutocompleteCandidate, bool> itemFilter)
         {
             foreach (string keyword in General.ListOfKeywords)
             {
@@ -737,7 +736,7 @@ namespace SystemVerilogCore.Verilog
 
         /// <summary>
         /// Writes this settings object as JSON. Called when the project file is
-        /// saved, through <see cref="Projects.IVerilogSerializableProjectSettings"/>.
+        /// saved.
         /// </summary>
         public void Write(System.Text.Json.Utf8JsonWriter writer, System.Text.Json.JsonSerializerOptions options)
         {

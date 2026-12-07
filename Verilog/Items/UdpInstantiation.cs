@@ -135,14 +135,14 @@ namespace SystemVerilogCore.Verilog.Items
         udp_instantiation ::= udp_identifier [ drive_strength ] [ delay2 ] udp_instance { , udp_instance } ;
         udp_instance ::= [ name_of_instance ] ( output_terminal , input_terminal { , input_terminal } )
         */
-        public static async Task<Func<SystemVerilogCore.Documents.IVerilogAutocompleteItem, bool>> ParseAsync(WordScanner word, NameSpace nameSpace)
+        public static async Task<Func<SystemVerilogCore.Documents.VerilogAutocompleteCandidate, bool>> ParseAsync(WordScanner word, NameSpace nameSpace)
         {
             // The filter is typed with the UI-free candidate contract: it only
             // reads the candidate's kind, and the concrete editor candidate type
             // lives in the data layer. Both call sites ignore the return value,
             // so nothing else has to change.
-            Func<SystemVerilogCore.Documents.IVerilogAutocompleteItem, bool> itemFilter =
-                (SystemVerilogCore.Documents.IVerilogAutocompleteItem ac) =>
+            Func<SystemVerilogCore.Documents.VerilogAutocompleteCandidate, bool> itemFilter =
+                (SystemVerilogCore.Documents.VerilogAutocompleteCandidate ac) =>
             {
                 SystemVerilogCore.Documents.SystemVerilogAutocompleteItemKind kind = ac.Kind;
                 if (kind == SystemVerilogCore.Documents.SystemVerilogAutocompleteItemKind.Keyword) return false;

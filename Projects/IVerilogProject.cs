@@ -24,9 +24,9 @@ namespace SystemVerilogCore.Projects
     public interface IVerilogProject
     {
         /// <summary>
-        /// Project name. Used as the key of <see cref="IVerilogProjectResolver"/>
-        /// and as the value written in a <c>// @project &lt;name&gt;</c>
-        /// annotation.
+        /// Project name. It is the value written in a
+        /// <c>// @project &lt;name&gt;</c> annotation and the key
+        /// <see cref="IVerilogProject.ResolveProject"/> looks a project up by.
         /// </summary>
         string Name { get; }
 
@@ -101,26 +101,10 @@ namespace SystemVerilogCore.Projects
         string? GetAbsolutePath(string? relativePath);
     }
 
-    /// <summary>
-    /// Resolves a project by name, i.e. the replacement for the editor's
-    /// process-wide <c>Global.Projects</c> dictionary.
-    ///
-    /// <para>
-    /// <c>// @project &lt;name&gt;</c> lets one project reference a module that
-    /// lives in another. The parser therefore needs to look a project up by
-    /// name. The editor implements this over <c>Global.Projects</c>; the
-    /// language server implements it over its per-workspace-folder projects.
-    /// </para>
-    /// </summary>
-    public interface IVerilogProjectResolver
-    {
-        /// <summary>
-        /// Returns the project with the given name, or null when it is not
-        /// loaded. A null result means the cross-project reference cannot be
-        /// resolved (the caller falls back to the local project).
-        /// </summary>
-        IVerilogProject? FindProject(string name);
-    }
+    // NOTE: `IVerilogProjectResolver` used to sit here (a `FindProject(name)`
+    // lookup). Nothing implemented it: `IVerilogProject.ResolveProject` is the
+    // method the parser actually calls, and each host answers it its own way
+    // (`VerilogItemProject.ProjectResolver` delegate for the language server).
 
     /// <summary>
     /// The item tree of a project: a root item that can be searched.

@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace SystemVerilogCore.Projects
 {
     /// <summary>
@@ -75,22 +73,7 @@ namespace SystemVerilogCore.Projects
         IReadOnlyDictionary<string, string> ExtenralPrimitiveLibraryPath { get; }
     }
 
-    /// <summary>
-    /// A project property object that can be attached to a project and
-    /// serialised with it.
-    ///
-    /// <para>
-    /// Kept separate from <see cref="IVerilogProjectSettings"/> so that a host
-    /// which has no project file (the language server) can implement only the
-    /// settings surface, while the editor implements both.
-    /// </para>
-    /// </summary>
-    public interface IVerilogSerializableProjectSettings : IVerilogProjectSettings
-    {
-        /// <summary>
-        /// Writes this settings object as JSON. Called when the project file is
-        /// saved.
-        /// </summary>
-        void Write(Utf8JsonWriter writer, JsonSerializerOptions options);
-    }
+    // NOTE: `IVerilogSerializableProjectSettings` used to sit here. It had no
+    // implementor (the JSON write path it described belonged to the editor,
+    // which is a separate repository), so it could never be reached.
 }

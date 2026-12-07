@@ -164,7 +164,7 @@ namespace SystemVerilogCore.Verilog
         /// parser therefore asks for the candidate instead of building it.
         /// </para>
         /// </summary>
-        SystemVerilogCore.Documents.IVerilogAutocompleteItem? CreateModuleInstanceCandidate(
+        SystemVerilogCore.Documents.VerilogAutocompleteCandidate? CreateModuleInstanceCandidate(
             string moduleName);
 
         /// <summary>
@@ -179,7 +179,7 @@ namespace SystemVerilogCore.Verilog
         /// the parser builds.
         /// </para>
         /// </summary>
-        SystemVerilogCore.Documents.IVerilogAutocompleteItem? CreateKeywordCandidate(
+        SystemVerilogCore.Documents.VerilogAutocompleteCandidate? CreateKeywordCandidate(
             string keyword);
 
         // ---- completion candidate enumeration -----------------------------
@@ -196,12 +196,12 @@ namespace SystemVerilogCore.Verilog
         /// </para>
         /// </summary>
         void AppendKeywordCandidates(
-            System.Collections.Generic.List<SystemVerilogCore.Documents.IVerilogAutocompleteItem> items,
+            System.Collections.Generic.List<SystemVerilogCore.Documents.VerilogAutocompleteCandidate> items,
             string candidate,
             int candidateStartIndex,
             int lineStartIndex,
             bool systemVerilog,
-            Func<SystemVerilogCore.Documents.IVerilogAutocompleteItem, bool> itemFilter);
+            Func<SystemVerilogCore.Documents.VerilogAutocompleteCandidate, bool> itemFilter);
 
         /// <summary>
         /// Resolves the completion target at <paramref name="index"/>: the

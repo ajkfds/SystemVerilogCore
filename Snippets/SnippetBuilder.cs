@@ -87,9 +87,9 @@ namespace SystemVerilogCore.Snippets
         /// tool menu cannot insert different text. The tab stops use VS Code's
         /// <c>${n}</c> syntax, which is why the candidate reports a snippet insert
         /// format; a host that cannot insert snippets still gets the plain text
-        /// from <see cref="Documents.VerilogSnippetCandidate"/>.
+        /// from <see cref="Documents.VerilogAutocompleteCandidate.InsertText"/>.
         /// </remarks>
-        public static Documents.IVerilogAutocompleteItem? CreateModuleInstanceCandidate(
+        public static Documents.VerilogAutocompleteCandidate? CreateModuleInstanceCandidate(
             IVerilogParserSettings settings,
             string moduleName)
         {
@@ -107,11 +107,12 @@ namespace SystemVerilogCore.Snippets
 
             SnippetTemplate template = BuildInstantiationTemplate(
                 module, moduleName + "_0", "", null);
-            return new Documents.VerilogSnippetCandidate(
+            return new Documents.VerilogAutocompleteCandidate(
                 moduleName,
-                template.ToVscodeSnippet(),
+                (byte)Documents.VerilogColorType.Identifier,
                 Documents.SystemVerilogAutocompleteItemKind.Module,
-                (byte)Documents.VerilogColorType.Identifier);
+                null,
+                template.ToVscodeSnippet());
         }
 
         /// <summary>Last index of an IndexReference (the deepest scope offset).</summary>
