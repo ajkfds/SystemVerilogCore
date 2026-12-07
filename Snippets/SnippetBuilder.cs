@@ -90,7 +90,7 @@ namespace SystemVerilogCore.Snippets
         /// from <see cref="Documents.VerilogAutocompleteCandidate.InsertText"/>.
         /// </remarks>
         public static Documents.VerilogAutocompleteCandidate? CreateModuleInstanceCandidate(
-            IVerilogParserSettings settings,
+            VerilogProjectSettings settings,
             string moduleName)
         {
             Module? module = ResolveModule(settings, moduleName);
@@ -125,7 +125,7 @@ namespace SystemVerilogCore.Snippets
         /// <summary>Resolves a module by name from the project's definition namespace.</summary>
         /// <param name="settings">The project's parser settings.</param>
         /// <param name="moduleName">The module to find.</param>
-        public static Module? ResolveModule(IVerilogParserSettings settings, string moduleName)
+        public static Module? ResolveModule(VerilogProjectSettings settings, string moduleName)
         {
             IVerilogNameSpaceFile? targetFile = settings.DefinitionNameSpace.GetFile(moduleName);
             if (targetFile == null) return null;

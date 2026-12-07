@@ -88,7 +88,7 @@ namespace SystemVerilogCore.Verilog.Items
             // target when specified); the local project's DefinitionNameSpace
             // does not contain a cross-project module.
             SystemVerilogCore.Projects.IVerilogProject sourceProject = GetInstancedBuildingBlockProject();
-            IVerilogParserSettings? sourceProjectProperty = sourceProject.Settings as IVerilogParserSettings;
+            VerilogProjectSettings? sourceProjectProperty = sourceProject.Settings;
             if (sourceProjectProperty == null) return;
             Module? originalModule = sourceProjectProperty.DefinitionNameSpace.Get(SourceName) as Module;
             if (originalModule == null) return;
@@ -119,13 +119,13 @@ namespace SystemVerilogCore.Verilog.Items
         }
         public BuildingBlock? GetInstancedBuildingBlock()
         {
-            IVerilogParserSettings projectProperty = ProjectProperty;
+            VerilogProjectSettings projectProperty = ProjectProperty;
             SystemVerilogCore.Projects.IVerilogProject sourceProject = Project;
             SystemVerilogCore.Projects.IVerilogProject? resolved = Project.ResolveProject(SourceProjectName);
             if (resolved != null)
             {
                 sourceProject = resolved;
-                if (resolved.Settings is IVerilogParserSettings resolvedProperty) projectProperty = resolvedProperty;
+                if (resolved.Settings is VerilogProjectSettings resolvedProperty) projectProperty = resolvedProperty;
             }
 
             SystemVerilogCore.Documents.IVerilogSourceFile? file =
@@ -211,7 +211,7 @@ namespace SystemVerilogCore.Verilog.Items
             // It is swapped to the "@project" target project below, so that all
             // later lookups (parameter-overridden module / its source file) are
             // performed against the project that actually defines the module.
-            IVerilogParserSettings sourceProjectProperty = word.ProjectProperty;
+            VerilogProjectSettings sourceProjectProperty = word.ProjectProperty;
 
             var moduleIdentifier = word.CrateWordReference();
             string moduleName = word.Text;
@@ -266,11 +266,11 @@ namespace SystemVerilogCore.Verilog.Items
                         // made GetInstancedBuildingBlock / GetFile return null, which
                         // reported a bogus "not parsed yet." error even though the
                         // module was definable via "@project".
-                        // The target project's settings, reached through the
-                        // contract (the editor's ProjectProperty and the
-                        // server's per-workspace settings both surface here).
-                        IVerilogParserSettings? targetProjectProperty =
-                            resolvedProject.Settings as IVerilogParserSettings;
+                        // The target project's settings (the editor's
+                        // ProjectProperty and the server's per-workspace settings
+                        // are both this type).
+                        VerilogProjectSettings? targetProjectProperty =
+                            resolvedProject.Settings;
                         if (targetProjectProperty == null) break;
                         sourceProjectProperty = targetProjectProperty;
                         instancedModule = sourceProjectProperty.DefinitionNameSpace.Get(moduleName) as Module;
@@ -616,7 +616,7 @@ namespace SystemVerilogCore.Verilog.Items
 
 
 
-        private static void SyncCheck(WordScanner word, NameSpace nameSpace, ModuleInstantiation moduleInstantiation, IVerilogParserSettings sourceProjectProperty)
+        private static void SyncCheck(WordScanner word, NameSpace nameSpace, ModuleInstantiation moduleInstantiation, VerilogProjectSettings sourceProjectProperty)
         {
             if (word.Prototype) return;
 
@@ -1141,7 +1141,7 @@ namespace SystemVerilogCore.Verilog.Items
 
 
 
-        private static void checkPortConnection(IVerilogParserSettings projectProperty, Module? instancedModule, ModuleInstantiation moduleInstantiation, Expressions.Expression? expression, string pinName, bool output)
+        private static void checkPortConnection(VerilogProjectSettings projectProperty, Module? instancedModule, ModuleInstantiation moduleInstantiation, Expressions.Expression? expression, string pinName, bool output)
         {
             if (instancedModule == null) return;
             if (expression == null) return;
@@ -1159,7 +1159,7 @@ namespace SystemVerilogCore.Verilog.Items
                 string interfaceName = modportInstantiation.InterfaceName;
                 // Resolve the interface through the UI-free settings view: the
                 // instantiated module may live in another project.
-                IVerilogParserSettings? instancedSettings = instancedModule.Project.Settings as IVerilogParserSettings;
+                VerilogProjectSettings? instancedSettings = instancedModule.Project.Settings;
                 Interface? interface_ = instancedSettings?.DefinitionNameSpace.Get(interfaceName) as Interface;
                 if (interface_ == null)
                 {
@@ -1174,7 +1174,7 @@ namespace SystemVerilogCore.Verilog.Items
             {
                 InterfaceInstance? portInterfaceInstantiation = (((instancedModule.Ports[pinName].DataObject as InterfaceInstance)));
                 if (portInterfaceInstantiation == null) throw new Exception();
-                IVerilogParserSettings? instancedSettings2 = instancedModule.Project.Settings as IVerilogParserSettings;
+                VerilogProjectSettings? instancedSettings2 = instancedModule.Project.Settings;
                 Interface? interface_ = instancedSettings2?.DefinitionNameSpace.Get(portInterfaceInstantiation.SourceName) as Interface;
                 if (interface_ == null)
                 {
@@ -1202,7 +1202,7 @@ namespace SystemVerilogCore.Verilog.Items
 
         }
         private static void checkNetPortConnection(
-            IVerilogParserSettings projectProperty,
+            VerilogProjectSettings projectProperty,
             Expressions.Expression expression,
             Port port,
             DataObjects.Nets.Net net,
@@ -1250,7 +1250,7 @@ namespace SystemVerilogCore.Verilog.Items
             checkDataTypeCompatibility(expression, net.DataType, pinName);
         }
         private static void checkVariablePortConnection(
-            IVerilogParserSettings projectProperty,
+            VerilogProjectSettings projectProperty,
             Expressions.Expression expression,
             Port port,
             Variable variable,
@@ -1298,7 +1298,7 @@ namespace SystemVerilogCore.Verilog.Items
             checkDataTypeCompatibility(expression, variable.DataType, pinName);
         }
         private static void checkInterfacePortConnection(
-            IVerilogParserSettings projectProperty,
+            VerilogProjectSettings projectProperty,
             Expressions.Expression expression,
             InterfaceInstance portInterfaceInstantiation,
             Interface interface_,
@@ -1328,7 +1328,7 @@ namespace SystemVerilogCore.Verilog.Items
             // properly connected
         }
         private static void checkModPortConnection(
-            IVerilogParserSettings projectProperty,
+            VerilogProjectSettings projectProperty,
             Expressions.Expression expression,
             ModportInstance modportInstantiation,
             Interface interface_,

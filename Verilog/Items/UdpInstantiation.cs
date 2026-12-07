@@ -87,13 +87,13 @@ namespace SystemVerilogCore.Verilog.Items
 
         public BuildingBlock? GetInstancedBuildingBlock()
         {
-            IVerilogParserSettings projectProperty = ProjectProperty;
+            VerilogProjectSettings projectProperty = ProjectProperty;
             SystemVerilogCore.Projects.IVerilogProject sourceProject = Project;
             SystemVerilogCore.Projects.IVerilogProject? resolved = Project.ResolveProject(SourceProjectName);
             if (resolved != null)
             {
                 sourceProject = resolved;
-                if (resolved.Settings is IVerilogParserSettings resolvedProperty) projectProperty = resolvedProperty;
+                if (resolved.Settings is VerilogProjectSettings resolvedProperty) projectProperty = resolvedProperty;
             }
 
             SystemVerilogCore.Documents.IVerilogSourceFile? file =

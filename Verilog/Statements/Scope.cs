@@ -13,7 +13,7 @@ namespace SystemVerilogCore.Verilog.Statements
         public string Name { get; set; } = string.Empty;
 
         [JsonIgnore]
-        private IVerilogParserSettings projectProperty { init; get; }
+        private VerilogProjectSettings projectProperty { init; get; }
         public Scope? ParseCreate(WordScanner word, NameSpace nameSpace)
         {
             if (word.NextText != "::") return null;

@@ -18,7 +18,7 @@ namespace SystemVerilogCore.Verilog.DataObjects.Variables
 
         public BuildingBlocks.Interface? GetSourceInterface()
         {
-            IVerilogParserSettings? projectProperty = Project.Settings as IVerilogParserSettings;
+            VerilogProjectSettings? projectProperty = Project.Settings;
             if (projectProperty == null) throw new Exception();
 
             SystemVerilogCore.Documents.IVerilogSourceFile? file =

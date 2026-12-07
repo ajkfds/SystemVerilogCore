@@ -118,27 +118,24 @@ namespace SystemVerilogCore.Verilog
                             // wrapper's Parent (the @scope's owning
                             // namespace's BuildingBlock.File.ProjectProperty)
                             // or from the Project field on this wrapper.
-                            // Settings are reached through the contract:
-                            // IVerilogProject.Settings means "the first settings
-                            // object this project has", which is exactly what the
-                            // editor's ProjectProperties dictionary walk did. The
-                            // per-ProjectProperty routing used by
-                            // IVerilogRelatedFile already gives the right one when
+                            // Settings are reached through the project:
+                            // IVerilogProject.Settings is this project's settings
+                            // object. The per-file routing used by
+                            // IVerilogSourceFile already gives the right one when
                             // available above, so this is only the fallback.
-                            IVerilogParserSettings? projectProperty = null;
+                            VerilogProjectSettings? projectProperty = null;
                             if (Parent is BuildingBlock parentBlock
                                 && parentBlock.File is SystemVerilogCore.Documents.IVerilogSourceFile parentFile
-                                && parentFile.ProjectSettings is IVerilogParserSettings parentSettings)
+                                && parentFile.ProjectSettings is VerilogProjectSettings parentSettings)
                             {
                                 projectProperty = parentSettings;
                             }
                             else
                             {
-                                // Null when this host has no Verilog settings (the
-                                // settings object is another plugin's), in which
-                                // case the target simply cannot be late-bound.
-                                projectProperty =
-                                    Project.Settings as IVerilogParserSettings;
+                                // Null when this host has no Verilog settings, in
+                                // which case the target simply cannot be
+                                // late-bound.
+                                projectProperty = Project.Settings;
                             }
                             if (projectProperty != null)
                             {

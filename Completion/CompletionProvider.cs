@@ -195,7 +195,7 @@ namespace SystemVerilogCore.Completion
             string label)
         {
             if (string.IsNullOrEmpty(label)) return false;
-            IVerilogParserSettings? settings = file.ProjectSettings as IVerilogParserSettings;
+            VerilogProjectSettings? settings = file.ProjectSettings;
             if (settings == null) return false;
             if (SnippetBuilder.ResolveModule(settings, label) == null) return false;
 

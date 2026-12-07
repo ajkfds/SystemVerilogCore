@@ -23,7 +23,7 @@ namespace SystemVerilogCore.Verilog.Expressions
 
         public required BuiltInMethod BuiltInMethod { init; get; }
         [JsonIgnore]
-        public required IVerilogParserSettings ProjectProperty { init; get; }
+        public required VerilogProjectSettings ProjectProperty { init; get; }
         //public Function? Function
         //{
         //    get

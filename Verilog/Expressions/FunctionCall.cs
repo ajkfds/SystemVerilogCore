@@ -15,7 +15,7 @@ namespace SystemVerilogCore.Verilog.Expressions
         [JsonIgnore]
         public required NameSpace DefinedNameSpace { init; get; }
         [JsonIgnore]
-        public required IVerilogParserSettings ProjectProperty { init; get; }
+        public required VerilogProjectSettings ProjectProperty { init; get; }
 
         /// <summary>
         /// Get the Function if this call refers to a function

@@ -14,7 +14,7 @@ namespace SystemVerilogCore.Verilog.DataObjects.Variables
         public required Dictionary<string, Expressions.Expression> ParameterOverrides { get; init; }
         public BuildingBlocks.Class? GetSourceClass() {
 
-            IVerilogParserSettings? projectProperty = Project.Settings as IVerilogParserSettings;
+            VerilogProjectSettings? projectProperty = Project.Settings;
             if (projectProperty == null) throw new Exception();
     
             SystemVerilogCore.Documents.IVerilogSourceFile? file =

@@ -39,13 +39,15 @@ namespace SystemVerilogCore.Projects
         /// This project's parser settings, or null when none are configured.
         ///
         /// <para>
-        /// The editor's <c>Project.ProjectProperties["Verilog"]</c> and the
-        /// language server's per-workspace settings both surface here, so a
-        /// parse site can reach the settings without knowing which host it runs
-        /// in.
+        /// Named as the concrete <see cref="Verilog.VerilogProjectSettings"/>
+        /// rather than through a settings interface: that class is the only
+        /// settings type, so a parse site can read the name spaces and tables
+        /// without a cast (and without a cast that can fail). The
+        /// editor's <c>Project.ProjectProperties["Verilog"]</c> and the language
+        /// server's per-workspace settings are both this type.
         /// </para>
         /// </summary>
-        IVerilogProjectSettings? Settings { get; }
+        Verilog.VerilogProjectSettings? Settings { get; }
 
         /// <summary>
         /// Resolves another loaded project by name, for

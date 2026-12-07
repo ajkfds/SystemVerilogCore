@@ -310,7 +310,7 @@ namespace SystemVerilogCore.Verilog
                 // For now, GetInstancedBuildingBlock requires an IBuildingBlockInstantiation.
                 // Fall back to the base block; parameter overrides for @scope are
                 // applied lazily by the VirtualScopeNameSpace wrapper.
-                buildingBlock = projectProperty.DefinitionNameSpace.GetElement(scopeRef.BuildingBlockName) as BuildingBlock;
+                buildingBlock = projectProperty.DefinitionNameSpace.Get(scopeRef.BuildingBlockName);
 
                 if (buildingBlock != null)
                 {
@@ -320,7 +320,7 @@ namespace SystemVerilogCore.Verilog
             else
             {
                 buildingBlock =
-                    projectProperty.DefinitionNameSpace.GetElement(scopeRef.BuildingBlockName) as BuildingBlock;
+                    projectProperty.DefinitionNameSpace.Get(scopeRef.BuildingBlockName);
                 scopeRef.ResolvedBuildingBlock = buildingBlock;
             }
         }

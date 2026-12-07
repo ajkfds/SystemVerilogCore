@@ -147,7 +147,7 @@ namespace SystemVerilogCore.Parsing
         public void RegisterRootElements()
         {
             if (parsedDocument.Root == null) return;
-            if (file.ProjectSettings is not Verilog.IVerilogParserSettings settings) return;
+            if (file.ProjectSettings is not Verilog.VerilogProjectSettings settings) return;
 
             foreach (INamedElement element in parsedDocument.Root.NamedElements.Values)
             {

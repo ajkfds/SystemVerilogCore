@@ -166,7 +166,7 @@ namespace SystemVerilogCore.Verilog
             // Capture the project property now: parse-time lookups
             // (Macros / SystemFunctions / RuleSet / name spaces) all go through
             // it, and the weak file reference may be collected later.
-            ProjectProperty = file.ProjectSettings as IVerilogParserSettings;
+            ProjectProperty = file.ProjectSettings;
             if (indexReference == null)
             {
                 IndexReference = IndexReference.Create(this, document, 0);
@@ -389,34 +389,21 @@ namespace SystemVerilogCore.Verilog
         // VerilogDocument only.
 
         /// <summary>
-        /// The plugin property of the project this file belongs to, captured
-        /// once at construction.
+        /// The settings of the project this result belongs to, or null when the
+        /// file is not attached to a project.
         ///
         /// <para>
-        /// Every parse-time lookup the parser needs from a project goes through
-        /// this object (<c>Macros</c>, <c>SystemFunctions</c>,
-        /// <c>SystemTaskParsers</c>, <c>DefinitionNameSpace</c>,
-        /// <c>RuleSet</c>), so the parser never needs the editor's
-        /// <c>CodeEditor2.Data.Project</c> type. Holding it here also means the
-        /// lookups keep working after the file's weak reference to the project
-        /// has been collected.
-        /// </para>
-        /// </summary>
-        /// <summary>
-        /// The settings of the project this result belongs to, as the
-        /// parser-facing contract, or null when the file is not attached to a
-        /// project.
-        ///
-        /// <para>
-        /// Typed as <see cref="IVerilogParserSettings"/> rather than the plugin's
-        /// concrete <c>ProjectProperty</c>: that contract carries everything the
-        /// parser reads, including the system task / function tables and the
-        /// instance resolver. Assigning the concrete object works because it
-        /// implements the contract.
+        /// Captured once at construction. Every parse-time lookup the parser
+        /// needs from a project goes through this object (<c>Macros</c>,
+        /// <c>SystemFunctions</c>, <c>SystemTaskParsers</c>,
+        /// <c>DefinitionNameSpace</c>, <c>RuleSet</c>), so the parser never needs
+        /// the host's project type. Holding it here also means the lookups keep
+        /// working after the file's weak reference to the project has been
+        /// collected.
         /// </para>
         /// </summary>
         [JsonIgnore]
-        public IVerilogParserSettings? ProjectProperty { get; private set; }
+        public VerilogProjectSettings? ProjectProperty { get; private set; }
 
         public void Dispose()
         {

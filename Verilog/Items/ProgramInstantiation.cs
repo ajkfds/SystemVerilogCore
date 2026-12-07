@@ -67,7 +67,7 @@ namespace SystemVerilogCore.Verilog.Items
             // target when specified); the local project's DefinitionNameSpace
             // does not contain a cross-project program.
             SystemVerilogCore.Projects.IVerilogProject sourceProject = GetInstancedBuildingBlockProject();
-            IVerilogParserSettings? sourceProjectProperty = sourceProject.Settings as IVerilogParserSettings;
+            VerilogProjectSettings? sourceProjectProperty = sourceProject.Settings;
             if (sourceProjectProperty == null) return;
             Program? originalProgram = sourceProjectProperty.DefinitionNameSpace.Get(SourceName) as Program;
             if (originalProgram == null) return;
@@ -86,13 +86,13 @@ namespace SystemVerilogCore.Verilog.Items
 
         public BuildingBlock? GetInstancedBuildingBlock()
         {
-            IVerilogParserSettings projectProperty = ProjectProperty;
+            VerilogProjectSettings projectProperty = ProjectProperty;
             SystemVerilogCore.Projects.IVerilogProject sourceProject = Project;
             SystemVerilogCore.Projects.IVerilogProject? resolved = Project.ResolveProject(SourceProjectName);
             if (resolved != null)
             {
                 sourceProject = resolved;
-                if (resolved.Settings is IVerilogParserSettings resolvedProperty) projectProperty = resolvedProperty;
+                if (resolved.Settings is VerilogProjectSettings resolvedProperty) projectProperty = resolvedProperty;
             }
 
             SystemVerilogCore.Documents.IVerilogSourceFile? file =

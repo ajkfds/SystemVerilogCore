@@ -61,7 +61,7 @@ namespace SystemVerilogCore.Data
         /// <summary>
         /// The parser settings of this project, or null when none are attached.
         /// </summary>
-        public Projects.IVerilogProjectSettings? Settings { get; set; }
+        public Verilog.VerilogProjectSettings? Settings { get; set; }
 
         /// <summary>
         /// The absolute path of <paramref name="relativePath"/>, or an empty
@@ -114,7 +114,7 @@ namespace SystemVerilogCore.Data
 
         Projects.IVerilogItemTree Projects.IVerilogProject.Items => this;
 
-        Projects.IVerilogProjectSettings? Projects.IVerilogProject.Settings => Settings;
+        Verilog.VerilogProjectSettings? Projects.IVerilogProject.Settings => Settings;
 
         Projects.IVerilogProject? Projects.IVerilogProject.ResolveProject(string name) =>
             ProjectResolver?.Invoke(name);

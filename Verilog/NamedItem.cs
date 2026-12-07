@@ -26,21 +26,21 @@ namespace SystemVerilogCore.Verilog
         public Dictionary<string, string> Properties = new Dictionary<string, string>();
 
         /// <summary>
-        /// The settings of this item's project, as the parser-facing contract.
+        /// The settings of this item's project.
         ///
         /// <para>
-        /// Typed as <see cref="IVerilogParserSettings"/> rather than the plugin's
-        /// concrete <c>ProjectProperty</c> so parse sites that read it (the
-        /// completion candidates and the comment annotations) do not name the
-        /// plugin type.
+        /// Named as the concrete <see cref="VerilogProjectSettings"/>. It used to
+        /// be an interface plus a cast that threw when it failed; since that class
+        /// is the only settings type, the cast could never succeed on one host
+        /// and fail on the other, so it was removed.
         /// </para>
         /// </summary>
         [JsonIgnore]
-        public IVerilogParserSettings ProjectProperty
+        public VerilogProjectSettings ProjectProperty
         {
             get
             {
-                IVerilogParserSettings? projectProperty = Project.Settings as IVerilogParserSettings;
+                VerilogProjectSettings? projectProperty = Project.Settings;
                 if (projectProperty == null) throw new Exception();
                 return projectProperty;
             }

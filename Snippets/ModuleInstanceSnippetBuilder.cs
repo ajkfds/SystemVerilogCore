@@ -36,7 +36,7 @@ namespace SystemVerilogCore.Snippets
             string? moduleName,
             SnippetProvider.SnippetResult result)
         {
-            IVerilogParserSettings? settings = file.ProjectSettings as IVerilogParserSettings;
+            VerilogProjectSettings? settings = file.ProjectSettings;
             if (settings == null)
             {
                 result.Message = "the project has no Verilog property";

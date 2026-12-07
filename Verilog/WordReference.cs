@@ -139,7 +139,7 @@ namespace SystemVerilogCore.Verilog
                 {
                     return new SystemVerilogCore.Verilog.RuleSet();
                 }
-                IVerilogParserSettings? projectProperty = parsedDocument.ProjectProperty;
+                VerilogProjectSettings? projectProperty = parsedDocument.ProjectProperty;
                 if (projectProperty == null) return new SystemVerilogCore.Verilog.RuleSet();
 
                 return projectProperty.GetRuleSet(parsedDocument.File?.FileRelativePath);

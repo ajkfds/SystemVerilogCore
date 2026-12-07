@@ -100,8 +100,14 @@ namespace SystemVerilogCore.Documents
         /// does not collide with it. Carries the name spaces, macros, system task
         /// tables and rule set.
         /// </para>
+        ///
+        /// <para>
+        /// Typed as the concrete <see cref="Verilog.VerilogProjectSettings"/>:
+        /// it is the only settings type, and a reader that had to test the cast
+        /// could only fail on a host that does not exist.
+        /// </para>
         /// </summary>
-        Projects.IVerilogProjectSettings? ProjectSettings { get; }
+        Verilog.VerilogProjectSettings? ProjectSettings { get; }
 
         /// <summary>
         /// The project this file belongs to, or null.

@@ -33,12 +33,11 @@ namespace SystemVerilogCore.Verilog.Items
 
         public Dictionary<string, string> Properties = new Dictionary<string, string>();
         [JsonIgnore]
-        public IVerilogParserSettings ProjectProperty
+        public VerilogProjectSettings ProjectProperty
         {
             get
             {
-                IVerilogParserSettings? projectProperty =
-                    Project.Settings as IVerilogParserSettings;
+                VerilogProjectSettings? projectProperty = Project.Settings;
                 if (projectProperty == null) throw new Exception();
                 return projectProperty;
             }

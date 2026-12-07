@@ -267,7 +267,7 @@ namespace SystemVerilogCore.Tree
         private static string? InstanceKey(ModuleInstantiation instantiation)
         {
             IVerilogSourceFile? sourceFile = instantiation.GetInstancedBuildingBlockProject() is { } project
-                ? (project.Settings as Verilog.IVerilogParserSettings)?.DefinitionNameSpace
+                ? project.Settings?.DefinitionNameSpace
                     .GetFile(instantiation.SourceName) as IVerilogSourceFile
                 : null;
             if (sourceFile == null) return null;

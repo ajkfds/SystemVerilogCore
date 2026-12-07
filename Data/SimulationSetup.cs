@@ -376,7 +376,7 @@ namespace SystemVerilogCore.Data
                 foreach (IVerilogSourceFile classFile in targetClassFiles)
                 {
                     ParsedDocument? parsed = classFile.VerilogParsedResult as ParsedDocument;
-                    IVerilogParserSettings? settings = classFile.ProjectSettings as IVerilogParserSettings;
+                    VerilogProjectSettings? settings = classFile.ProjectSettings;
                     if (parsed == null || settings == null) continue;
 
                     foreach (string className in parsed.ReferencedUnitNameSpace)
@@ -611,7 +611,7 @@ namespace SystemVerilogCore.Data
                     }
                 }
 
-                IVerilogParserSettings? settings = file.ProjectSettings as IVerilogParserSettings;
+                VerilogProjectSettings? settings = file.ProjectSettings;
 
                 // Unresolved instantiations of this file. Reported, but the walk
                 // continues: UnfoundModules is de-duplicated on Add and never
@@ -886,7 +886,7 @@ namespace SystemVerilogCore.Data
         private static IVerilogSourceFile? ResolveDefinitionFile(IVerilogProject? project, string? name)
         {
             if (project == null || string.IsNullOrEmpty(name)) return null;
-            IVerilogParserSettings? settings = project.Settings as IVerilogParserSettings;
+            VerilogProjectSettings? settings = project.Settings;
             return settings?.DefinitionNameSpace.GetFile(name) as IVerilogSourceFile;
         }
 
@@ -988,7 +988,7 @@ namespace SystemVerilogCore.Data
             SimulationSetup setup,
             List<string> ids)
         {
-            IVerilogParserSettings? settings = referrer.ProjectSettings as IVerilogParserSettings;
+            VerilogProjectSettings? settings = referrer.ProjectSettings;
             IVerilogSourceFile? classFile = settings?.UnitNameSpace.GetFile(typeName) as IVerilogSourceFile;
             if (classFile == null)
             {
@@ -1027,7 +1027,7 @@ namespace SystemVerilogCore.Data
                 return;
             }
 
-            IVerilogParserSettings? settings = file.ProjectSettings as IVerilogParserSettings;
+            VerilogProjectSettings? settings = file.ProjectSettings;
             IVerilogSourceFile? interfaceFile =
                 settings?.DefinitionNameSpace.GetFile(sourceInterface.Name) as IVerilogSourceFile;
             if (interfaceFile == null)
@@ -1075,7 +1075,7 @@ namespace SystemVerilogCore.Data
             string packageName, SearchTraversal traversal, SimulationSetup setup)
         {
             IVerilogProject? project = setup.Project;
-            IVerilogParserSettings? settings = project?.Settings as IVerilogParserSettings;
+            VerilogProjectSettings? settings = project?.Settings;
             IVerilogSourceFile? packageFile = settings?.PackageNameSpace.GetFile(packageName) as IVerilogSourceFile;
             if (packageFile == null) return;
 

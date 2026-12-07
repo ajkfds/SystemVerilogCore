@@ -242,12 +242,12 @@ namespace SystemVerilogCore.Data
             if (file == null) return result;
 
             // IVerilogSourceFile から ProjectProperty / ParsedDocument を取得する。
-            SystemVerilogCore.Verilog.IVerilogParserSettings? pp = null;
+            SystemVerilogCore.Verilog.VerilogProjectSettings? pp = null;
             ParsedDocument? pd = null;
 
             try
             {
-                pp = file.ProjectSettings as SystemVerilogCore.Verilog.IVerilogParserSettings;
+                pp = file.ProjectSettings;
             }
             catch { /* ignore */ }
 

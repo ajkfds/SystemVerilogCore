@@ -8,13 +8,35 @@ using SystemVerilogCore.Verilog.Statements.SystemTask;
 namespace SystemVerilogCore.Verilog
 {
     /// <summary>
-    /// The per-project settings the parser reads, held by the UI-free assembly.
+    /// The per-project settings the parser reads.
+    ///
+    /// <para>
+    /// <b>This is the only settings type.</b> It used to implement two
+    /// contracts: <c>Projects.IVerilogProjectSettings</c> (a view that could
+    /// only carry values the UI-free assembly knew about) and
+    /// <c>IVerilogParserSettings</c> (the parser-facing view, which added the
+    /// members typed with parser types). Both existed because the parser lived
+    /// in another assembly and the UI-free one could not name its types. The
+    /// parser has since moved here, so a contract whose only implementor is
+    /// this class buys nothing: it adds a cast at every read site and hides the
+    /// type the reader needs. Both were removed and the members are named
+    /// directly.
+    /// </para>
+    ///
+    /// <para>
+    /// Hosts still differ, but not by implementing a settings interface. The
+    /// host-specific behaviour is a set of delegates
+    /// (<see cref="RootPathProvider"/> / <see cref="RelativePathProvider"/> /
+    /// <see cref="ModuleInstanceCandidateFactory"/> /
+    /// <see cref="KeywordCandidateAppender"/> /
+    /// <see cref="AutoCompleteTargetResolver"/>), each with a working default,
+    /// so a host with no editor supplies none of them. The language server
+    /// constructs this class as-is.
+    /// </para>
     /// </summary>
-    public class VerilogProjectSettings :
-        Projects.IVerilogProjectSettings,
-        IVerilogParserSettings
+    public class VerilogProjectSettings
     {
-        // ---- IVerilogProjectSettings -------------------------------------
+        // ---- identity -----------------------------------------------------
 
         /// <summary>
         /// Identifier used when the settings are serialised into the project
@@ -23,24 +45,6 @@ namespace SystemVerilogCore.Verilog
         /// section key.
         /// </summary>
         public string ID { get; set; } = "Verilog";
-
-        IVerilogNameSpace Projects.IVerilogProjectSettings.DefinitionNameSpace => DefinitionNameSpace;
-
-        IVerilogNameSpace Projects.IVerilogProjectSettings.PackageNameSpace => PackageNameSpace;
-
-        IVerilogNameSpace Projects.IVerilogProjectSettings.UnitNameSpace => UnitNameSpace;
-
-        IReadOnlyDictionary<string, Macro> Projects.IVerilogProjectSettings.Macros => Macros;
-
-        AnnotationCommands Projects.IVerilogProjectSettings.AnnotationCommands => AnnotationCommands;
-
-        RuleSet Projects.IVerilogProjectSettings.RuleSet => RuleSet;
-
-        IReadOnlyDictionary<string, string> Projects.IVerilogProjectSettings.ExtenralModuleLibraryPath =>
-            ExtenralModuleLibraryPath;
-
-        IReadOnlyDictionary<string, string> Projects.IVerilogProjectSettings.ExtenralPrimitiveLibraryPath =>
-            ExtenralPrimitiveLibraryPath;
 
         // ---- name spaces -------------------------------------------------
         // The three tables the parser registers declarations into. They are
@@ -67,26 +71,14 @@ namespace SystemVerilogCore.Verilog
         // ---- parser tables -----------------------------------------------
 
         /// <summary>The `` `define `` macros of this project, by name.</summary>
+        /// <remarks>
+        /// A mutable <see cref="Dictionary{TKey,TValue}"/> rather than an
+        /// <c>IReadOnlyDictionary</c>: it used to be both, the read-only view
+        /// being an explicit interface implementation. With the settings
+        /// contracts gone there is one member, and the host that adds entries
+        /// is the one that owns the table.
+        /// </remarks>
         public Dictionary<string, Macro> Macros { get; } = new Dictionary<string, Macro>();
-
-        // The parser-facing contract carries the tables as IReadOnlyDictionary so
-        // a host that cannot offer mutation can still implement it. These members
-        // stay mutable Dictionaries (a host adds its own entries), so the
-        // read-only view is an explicit implementation: C# requires the exact
-        // declared type for implicit interface implementation.
-        IReadOnlyDictionary<string, Macro> IVerilogParserSettings.Macros => Macros;
-
-        IReadOnlyDictionary<string, Func<WordScanner, NameSpace, SystemTask>?>
-            IVerilogParserSettings.SystemTaskParsers => SystemTaskParsers;
-
-        IReadOnlyDictionary<string, Func<Variable, WordScanner>?>
-            IVerilogParserSettings.SystemFunctions => SystemFunctions;
-
-        IReadOnlyDictionary<string, string>
-            IVerilogParserSettings.ExtenralModuleLibraryPath => ExtenralModuleLibraryPath;
-
-        IReadOnlyDictionary<string, string>
-            IVerilogParserSettings.ExtenralPrimitiveLibraryPath => ExtenralPrimitiveLibraryPath;
 
         /// <summary>
         /// Statement parsers for the system tasks this project accepts, by name
@@ -436,11 +428,11 @@ namespace SystemVerilogCore.Verilog
         }
 
         // ---- completion candidates the host expands on insert ------------
-        // These four are host hooks, not settings: the insertion text (a whole
-        // instantiation, a begin/end skeleton) and the identifier-chain walk are
-        // editor concerns. The base implementation answers "nothing special", so
-        // a host without an editor (the language server) needs no code, and the
-        // editor overrides them.
+        // Host hooks, not settings: the insertion text (a whole instantiation, a
+        // begin/end skeleton) and the identifier-chain walk are presentation
+        // choices. Each hook has a default, so a host with no editor (the
+        // language server) supplies none of them and still gets the same
+        // expansion the editor does.
 
         /// <summary>
         /// The candidate that inserts a whole module instantiation when accepted,
@@ -477,20 +469,35 @@ namespace SystemVerilogCore.Verilog
             (NameSpace? NameSpace, INamedElement? Element, string Candidate, int CandidateStartIndex)>?
             AutoCompleteTargetResolver { get; set; }
 
-        Documents.VerilogAutocompleteCandidate? IVerilogParserSettings.CreateModuleInstanceCandidate(
+        /// <summary>
+        /// A candidate that inserts a whole module instantiation when accepted,
+        /// or null when this host has no such expansion.
+        /// </summary>
+        /// <remarks>
+        /// The text generation is UI-free (<see cref="Snippets.SnippetBuilder"/>),
+        /// so a host gets the same expansion whether or not it supplies
+        /// <see cref="ModuleInstanceCandidateFactory"/>.
+        /// </remarks>
+        public Documents.VerilogAutocompleteCandidate? CreateModuleInstanceCandidate(
             string moduleName) =>
             ModuleInstanceCandidateFactory?.Invoke(moduleName)
             // Default: a snippet candidate that inserts a whole instantiation.
-            // The text generation is UI-free (SnippetBuilder), so the language
-            // server gets the same expansion the editor does; a host that wants a
-            // different presentation supplies the factory above.
+            // A host that wants a different presentation supplies the factory.
             ?? Snippets.SnippetBuilder.CreateModuleInstanceCandidate(
                 this, moduleName);
 
-        Documents.VerilogAutocompleteCandidate? IVerilogParserSettings.CreateKeywordCandidate(
+        /// <summary>
+        /// The candidate for a block-opening keyword whose insertion text is a
+        /// skeleton (<c>begin</c> -&gt; <c>begin</c> / <c>end</c>), or null when
+        /// this host does not expand keywords.
+        /// </summary>
+        public Documents.VerilogAutocompleteCandidate? CreateKeywordCandidate(
             string keyword) => KeywordCandidateFactory?.Invoke(keyword);
 
-        void IVerilogParserSettings.AppendKeywordCandidates(
+        /// <summary>
+        /// Appends every keyword candidate matching the candidate word.
+        /// </summary>
+        public void AppendKeywordCandidates(
             List<Documents.VerilogAutocompleteCandidate> items,
             string candidate,
             int candidateStartIndex,
@@ -511,7 +518,12 @@ namespace SystemVerilogCore.Verilog
             AppendDefaultKeywordCandidates(items, candidate, itemFilter);
         }
 
-        bool IVerilogParserSettings.GetAutoCompleteTarget(
+        /// <summary>
+        /// Resolves the completion target at <paramref name="index"/>: the
+        /// enclosing name space, the element the identifier chain ends at, and
+        /// the candidate word being typed.
+        /// </summary>
+        public bool GetAutoCompleteTarget(
             Documents.IVerilogSourceFile item,
             ParsedDocument parsedDocument,
             int index,

@@ -520,7 +520,7 @@ namespace SystemVerilogCore.Verilog
             // of a module-body line. One character is enough to narrow it.
             if (onLineStart && NameSpace != null && NameSpace.BuildingBlock is Module && CandidateWord.Length > 0 && (documentRegion is Module ||documentRegion is GenerateBlock))
             {
-                IVerilogParserSettings? projectProperty = NameSpace.ProjectProperty;
+                VerilogProjectSettings? projectProperty = NameSpace.ProjectProperty;
                 if (projectProperty == null) throw new Exception();
 
                 List<string> moduleNames = projectProperty.DefinitionNameSpace.GetNameList((x) => { return (x is Module); });
