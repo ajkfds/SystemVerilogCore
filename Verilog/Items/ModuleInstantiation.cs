@@ -325,12 +325,9 @@ namespace SystemVerilogCore.Verilog.Items
                         if (!word.RootParsedDocument.UnfoundModules.Contains(moduleName))
                         {
                             word.RootParsedDocument.UnfoundModules.Add(moduleName);
-                            // Reported through the project's log sink; the
-                            // editor shows it in its log view, a headless host
-                            // simply drops it.
-                            ((SystemVerilogCore.Projects.IVerilogProject)word.Project)
-                                .Log?.WriteWarning(
-                                    "## unfound " + moduleName + " at " + buildingBlock.Name);
+                            // Recorded on the parse result: the setup walk
+                            // reports it (SimulationSetup.Messages), so nothing
+                            // has to be logged while parsing.
                         }
                     }
                 }

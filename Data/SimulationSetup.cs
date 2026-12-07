@@ -404,7 +404,7 @@ namespace SystemVerilogCore.Data
 
             foreach (string module in CollectUnfoundModules(setup, new List<SimulationSetup>()))
             {
-                setup.Log?.WriteWarning(module + " unfound");
+                setup.Log(module + " unfound");
             }
             return setup;
         }
@@ -421,8 +421,21 @@ namespace SystemVerilogCore.Data
             return Create(file, block.Name);
         }
 
-        /// <summary>The parser log of this setup's project, or null.</summary>
-        private IVerilogDiagnosticLog? Log => Project?.Log;
+        /// <summary>
+        /// Informational parser lines this setup collected.
+        ///
+        /// <para>
+        /// These used to be written to <c>IVerilogProject.Log</c>, a sink that
+        /// had no implementation: the language server returned null and every
+        /// line was dropped. The lines are still worth having (they explain why
+        /// a module ended up missing), so they are collected here and a host can
+        /// read them. Nothing is load-bearing: an unread list costs one string.
+        /// </para>
+        /// </summary>
+        public List<string> Messages { get; } = new();
+
+        /// <summary>Records one informational line (see <see cref="Messages"/>).</summary>
+        private void Log(string message) => Messages.Add(message);
 
         /// <summary>
         /// The first block a setup would walk for a whole file: the first one that
@@ -514,7 +527,7 @@ namespace SystemVerilogCore.Data
                         {
                             try { names.Add(file.FileRelativePath); } catch { names.Add(file.Id); }
                         }
-                        setup.Log?.WriteWarning(
+                        setup.Log(
                             "class circular reference detected (typedef class will be inserted): "
                             + string.Join(", ", names));
                     }
@@ -526,7 +539,7 @@ namespace SystemVerilogCore.Data
             }
             catch (Exception ex)
             {
-                setup.Log?.WriteWarning("class file order resolver failed: " + ex.Message);
+                setup.Log("class file order resolver failed: " + ex.Message);
             }
         }
 
@@ -621,7 +634,7 @@ namespace SystemVerilogCore.Data
                 foreach (string unfound in parsedDocument.UnfoundModules)
                 {
                     if (IsResolvableCrossProjectReference(parsedDocument, unfound)) continue;
-                    setup.Log?.WriteWarning("unfound " + unfound);
+                    setup.Log("unfound " + unfound);
                     AddUnfoundModule(setup, file, unfound);
                 }
 
@@ -651,7 +664,7 @@ namespace SystemVerilogCore.Data
                         settings?.UnitNameSpace.GetFile(className) as IVerilogSourceFile;
                     if (classFile == null)
                     {
-                        setup.Log?.WriteWarning("unfound " + className);
+                        setup.Log("unfound " + className);
                         AddUnfoundModule(setup, file, className);
                         continue;
                     }
@@ -673,7 +686,7 @@ namespace SystemVerilogCore.Data
                     IVerilogProject? ownerProject = project.ResolveProject(reference.ProjectName);
                     if (ownerProject == null)
                     {
-                        setup.Log?.WriteWarning("referenced project not found: " + reference.ProjectName);
+                        setup.Log("referenced project not found: " + reference.ProjectName);
                         setup.Failed = true;
                         continue;
                     }

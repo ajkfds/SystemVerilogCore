@@ -41,10 +41,7 @@ namespace SystemVerilogCore.Data
         /// </summary>
         public Func<string, Projects.IVerilogProject?>? ProjectResolver { get; set; }
 
-        /// <summary>
-        /// Where the parser's informational log lines go, or null to drop them.
-        /// </summary>
-        public Parsing.IVerilogDiagnosticLog? Log { get; set; }
+
 
         /// <summary>
         /// Creates the include instances the parser records for
@@ -118,8 +115,6 @@ namespace SystemVerilogCore.Data
 
         Projects.IVerilogProject? Projects.IVerilogProject.ResolveProject(string name) =>
             ProjectResolver?.Invoke(name);
-
-        Parsing.IVerilogDiagnosticLog? Projects.IVerilogProject.Log => Log;
 
         VerilogIncludeFileFactory? Projects.IVerilogProject.IncludeFileFactory =>
             IncludeFileFactory;

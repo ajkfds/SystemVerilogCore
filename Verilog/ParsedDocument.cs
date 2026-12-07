@@ -28,34 +28,16 @@ namespace SystemVerilogCore.Verilog
     /// </para>
     ///
     /// <para>
-    /// <c>IParsedDocumentMessagesProvider</c> is the editor's narrow view of the
-    /// message list (the Messages pane reads it); it stays implemented because
-    /// the pane is an editor feature.
+    /// The diagnostics are the parser's own <see cref="Message"/> list. It used
+    /// to be reachable through <c>IParsedDocumentMessagesProvider</c> (an
+    /// <c>IReadOnlyList&lt;object&gt;</c> view) because the message type lived in
+    /// the editor assembly. It does not any more, so the view only forced a
+    /// copy of the whole list into objects at every read and was deleted; the
+    /// reader names the list directly.
     /// </para>
     /// </summary>
-    public class ParsedDocument : SystemVerilogCore.Parsing.IParsedDocument,
-        SystemVerilogCore.Parsing.IParsedDocumentMessagesProvider
+    public class ParsedDocument : SystemVerilogCore.Parsing.IParsedDocument
     {
-        /// <summary>
-        /// The parser's diagnostics, exposed to the editor's Messages pane.
-        ///
-        /// <para>
-        /// The pane reads messages through this interface because the parser's
-        /// <see cref="Message"/> is its own type: it no longer derives from
-        /// <c>CodeEditor2.CodeEditor.ParsedDocument.Message</c> (that
-        /// inheritance is what tied the parser to the editor assembly).
-        /// </para>
-        /// </summary>
-        IReadOnlyList<object> SystemVerilogCore.Parsing.IParsedDocumentMessagesProvider.Messages
-        {
-            get
-            {
-                List<object> list = new List<object>(Messages.Count);
-                foreach (Message message in Messages) list.Add(message);
-                return list;
-            }
-        }
-
         // ---- members that used to be inherited ---------------------------
         // The parser used to derive from CodeEditor2.CodeEditor.ParsedDocument,
         // which supplied the key, version, parse mode, locked-document list and

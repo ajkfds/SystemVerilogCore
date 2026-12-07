@@ -62,20 +62,11 @@ namespace SystemVerilogCore.Projects
         /// </summary>
         IVerilogProject? ResolveProject(string name);
 
-        /// <summary>
-        /// The sink for the parser's informational log lines, or null when the
-        /// host has nowhere to show them.
-        ///
-        /// <para>
-        /// Parse sites used to call the editor's static
-        /// <c>Controller.AppendLog</c> directly to report things like
-        /// "## unfound module X at Y". That made the parser reference the editor
-        /// assembly and left the language server calling a UI singleton that
-        /// does not exist there. Hosts that have no log view simply return null
-        /// and the line is dropped - a log line never affects the parse result.
-        /// </para>
-        /// </summary>
-        Parsing.IVerilogDiagnosticLog? Log { get; }
+        // NOTE: `IVerilogDiagnosticLog? Log` used to sit here. It had no
+        // implementation - the language server returned null - so every write
+        // through it was a silent no-op. The parser now records what it could
+        // not resolve on the parse result itself (`UnfoundModules`), and
+        // SimulationSetup collects the human-readable lines when it walks.
 
         /// <summary>
         /// Creates the include instances the parser records for
