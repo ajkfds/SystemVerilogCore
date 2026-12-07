@@ -27,7 +27,7 @@ semantics without taking a dependency on a UI toolkit.
 | `SystemVerilogCore.Ui` | `UiNode` (`UiStack` / `UiText` / `UiButton` / `UiDivider`), `UiEvent`, `UiActionResult` - the vocabulary for server-described forms. |
 | `SystemVerilogCore.AutoConnect` | `AutoConnectFormController` / `AutoConnectModel` - the auto-connect form, including **what "accept" means**. |
 | `SystemVerilogCore.Completion` | Completion / signature help / formatting providers. |
-| `SystemVerilogCore.Projects` | `IVerilogProject`, `IVerilogItemList`. |
+| `SystemVerilogCore.Projects` | `IVerilogProject`. |
 | `SystemVerilogCore.Verilog.*` | The syntax tree: building blocks, items, statements, expressions, data objects, data types, properties, sequences, assertions, coverage. |
 
 The interfaces deliberately do **not** expose:
@@ -65,6 +65,11 @@ it adds a cast and hides the type the reader needs. Those were removed:
 | `IVerilogProjectResolver` | **zero** implementors | `IVerilogProject.ResolveProject` |
 | `IVerilogSerializableProjectSettings` | **zero** implementors | (the editor's write path) |
 | `IVerilogParserSettings` + `IVerilogProjectSettings` | one implementor (`VerilogProjectSettings`), once the parser moved into this assembly | `VerilogProjectSettings` |
+| `IVerilogIncludeFile` + `IVerilogIncludeFileFactory` | one implementor each | `Data.VerilogIncludeFile` / `Data.VerilogIncludeFileFactory` |
+| `IVerilogItemTree` + `IVerilogItem` + `IVerilogItemList` | one implementor each; the tree is `Data.VerilogItem` now | `Data.VerilogItemProject` / `Data.VerilogItem` |
+| `IVerilogSourceFileParseCache` + `IVerilogSourceFileInstanceCache` + `IVerilogInstanceItemSource` + `IVerilogInstanceItemSourceProvider` | all four implemented by the same file object | members of `IVerilogSourceFile` |
+| `IVerilogDiagnosticLog` | **zero** implementors (the server answered null) | `SimulationSetup.Messages` |
+| `IParsedDocumentMessagesProvider` | one implementor, no polymorphic reader | `ParsedDocument.Messages` |
 
 **The rule going forward:** an interface in this assembly needs a second
 implementation (a test double, or a host type that really differs). Otherwise
