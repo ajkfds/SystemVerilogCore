@@ -30,5 +30,27 @@ namespace SystemVerilogCore.Parsing
 
         /// <summary>Parse a single building block for the hierarchy view.</summary>
         SingleHierParse,
+
+        /// <summary>
+        /// Walk the whole instance hierarchy below one node.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The hierarchy view shows only names at first: a load parse stops at
+        /// the building-block header, so a large workspace costs one header per
+        /// file instead of one full body. The instances below a node are
+        /// therefore unknown until something walks them.
+        /// </para>
+        /// <para>
+        /// This mode is that walk: a full parse whose result is used to
+        /// materialise the instance tree, run in the background after the user
+        /// clicked a node. It is deliberately distinct from
+        /// <see cref="EditParse"/> because the two have different lifetimes -
+        /// the edit parse must finish before the click returns (the user sees
+        /// its diagnostics), while the hierarchy walk may be cancelled the
+        /// moment another one starts.
+        /// </para>
+        /// </remarks>
+        HierarchyParse,
     }
 }

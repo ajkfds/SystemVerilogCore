@@ -43,28 +43,89 @@ namespace SystemVerilogCore.Parsing
         /// <param name="text">The file text to parse.</param>
         /// <param name="file">The file, as the UI-free source-file contract.</param>
         /// <param name="cancellationToken">Cancellation token, or null.</param>
+        /// <param name="document">The buffer to tokenise, or null to derive one.</param>
+        /// <param name="parseMode">
+        /// Why the document is being parsed. The default is
+        /// <see cref="VerilogParseMode.BackgroundParse"/>, which parses a whole
+        /// file; <see cref="VerilogParseMode.LoadParse"/> stops at the
+        /// building-block header, which is all the hierarchy view needs to list
+        /// names and is what makes a first load cheap on a large workspace.
+        /// </param>
         public static async Task<Verilog.ParsedDocument?> ParseSystemVerilogAsync(
             string text,
             IVerilogSourceFile file,
             CancellationToken? cancellationToken = null,
-            IVerilogTextDocument? document = null)
+            IVerilogTextDocument? document = null,
+            VerilogParseMode parseMode = VerilogParseMode.BackgroundParse)
         {
             if (text == null) return null;
             if (file == null) return null;
 
             Verilog.ParsedDocument? parsedDocument =
-                await ParseOnceAsync(text, file, cancellationToken, document);
+                await ParseOnceAsync(text, file, cancellationToken, document, parseMode);
             if (parsedDocument == null) return null;
+
+            // A load parse defers the bodies on purpose, so its "errors" are
+            // not unresolved references: a second pass would only pay the full
+            // parse this mode exists to avoid.
+            if (parseMode == VerilogParseMode.LoadParse) return parsedDocument;
 
             if (parsedDocument.ErrorCount > 0)
             {
                 Verilog.ParsedDocument? second =
-                    await ParseOnceAsync(text, file, cancellationToken, document);
+                    await ParseOnceAsync(text, file, cancellationToken, document, parseMode);
                 if (second != null) parsedDocument = second;
             }
 
             return parsedDocument;
         }
+
+        /// <summary>
+        /// Parses <paramref name="text"/> only far enough to register its
+        /// building blocks: the hierarchy index (one entry per module /
+        /// interface / package), without the instance bodies.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The hierarchy view's first load needs the NAMES a file declares, not
+        /// what those blocks instantiate: instances are shown when the user
+        /// clicks a node, which is when <see cref="ParseHierarchyAsync"/> walks
+        /// them. Parsing the bodies up front is what made a large workspace
+        /// take minutes to show the tree.
+        /// </para>
+        /// <para>
+        /// <see cref="VerilogParseMode.LoadParse"/> is exactly that trade: the
+        /// parser stops after a module / interface / program header and skips
+        /// its body, so the cost per file is a header scan.
+        /// </para>
+        /// </remarks>
+        public static Task<Verilog.ParsedDocument?> ParseIndexAsync(
+            string text,
+            IVerilogSourceFile file,
+            CancellationToken? cancellationToken = null,
+            IVerilogTextDocument? document = null)
+            => ParseSystemVerilogAsync(
+                text, file, cancellationToken, document, VerilogParseMode.LoadParse);
+
+        /// <summary>
+        /// Parses <paramref name="text"/> fully so its instance tree can be
+        /// materialised: the background walk that fills in the hierarchy below a
+        /// node the user clicked.
+        /// </summary>
+        /// <param name="text">The file text to parse.</param>
+        /// <param name="file">The file, as the UI-free source-file contract.</param>
+        /// <param name="cancellationToken">
+        /// Cancels the walk. The parser checks it while it scans, so a walk that
+        /// a newer one replaced stops instead of finishing a tree nobody reads.
+        /// </param>
+        /// <param name="document">The buffer to tokenise, or null to derive one.</param>
+        public static Task<Verilog.ParsedDocument?> ParseHierarchyAsync(
+            string text,
+            IVerilogSourceFile file,
+            CancellationToken? cancellationToken = null,
+            IVerilogTextDocument? document = null)
+            => ParseSystemVerilogAsync(
+                text, file, cancellationToken, document, VerilogParseMode.HierarchyParse);
 
         /// <summary>
         /// Parses <paramref name="text"/> as one parameter-overridden instance of
@@ -122,12 +183,13 @@ namespace SystemVerilogCore.Parsing
             string text,
             IVerilogSourceFile file,
             CancellationToken? cancellationToken,
-            IVerilogTextDocument? hostDocument)
+            IVerilogTextDocument? hostDocument,
+            VerilogParseMode parseMode)
         {
             IVerilogTextDocument document = hostDocument ?? CreateDocument(text, file);
 
             VerilogParser parser = new VerilogParser(
-                file, document, VerilogParseMode.BackgroundParse);
+                file, document, parseMode);
 
             await parser.ParseAsync(cancellationToken ?? CancellationToken.None);
 
