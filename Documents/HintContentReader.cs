@@ -95,7 +95,7 @@ namespace SystemVerilogCore.Documents
         /// label (the caller then has nothing to show).
         /// </returns>
         public static string? ToMarkdown(VerilogHintContent? content) =>
-            ToMarkdown(content, null);
+            ToMarkdown(content, null, html: true);
 
         /// <summary>
         /// Renders the hint, using <paramref name="labelBlock"/> in place of the
@@ -117,7 +117,7 @@ namespace SystemVerilogCore.Documents
         /// while the messages still come from the hint.
         /// </remarks>
         public static string? ToMarkdown(VerilogHintContent? content, string? labelBlock) =>
-            ToMarkdown(content, labelBlock, html: false);
+            ToMarkdown(content, labelBlock, html: true);
 
         /// <summary>
         /// Renders the hint, choosing the label's form.
@@ -141,8 +141,7 @@ namespace SystemVerilogCore.Documents
             if (content == null) return null;
 
             string? messages = MessagesToMarkdown(content);
-            string? label = labelBlock
-                ?? (html ? VerilogLabelHtml.ToHtml(content.Label) : ToLabelMarkdown(content.Label));
+            string? label = labelBlock ?? VerilogLabelHtml.ToHtml(content.Label);
 
             if (messages == null) return label;
             if (label == null) return messages;
@@ -179,8 +178,7 @@ namespace SystemVerilogCore.Documents
         /// The hint's label as a fenced code block, or null when the position
         /// has no labelled element.
         /// </summary>
-        public static string? ToLabelMarkdown(VerilogLabel? label) =>
-            VerilogLabelRuns.ToFencedCodeBlock(label, ElementLabelReader.LabelLanguage);
+
 
         /// <summary>
         /// Severity glyph, matching the Messages pane
