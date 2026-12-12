@@ -60,6 +60,21 @@ namespace SystemVerilogCore.Completion
             if (codeDocument == null) return null;
             if (index > codeDocument.Length) return null;
 
+            // The argument index is derived from the TEXT, not from the partial
+            // parse's caret hint.
+            //
+            // The parser records a hint from inside its argument loop, and that
+            // loop's index is one behind at every boundary the user actually
+            // types at: the partial parse ends at the caret, so after "f(1," the
+            // caret is EOF and the loop's trailing hint still names argument 0;
+            // after "f(1" the expression parser swallows the "1" and the loop
+            // returns before hinting at all. The result was a popup describing
+            // the PREVIOUS argument (or nothing). Counting the separators the
+            // user has typed cannot drift like that.
+            SignatureEntry? fromText = ResolveFromText(file, parsedDocument, codeDocument, index);
+            if (fromText != null) return new[] { fromText };
+
+            // Fallback: whatever hint the partial parse managed to record.
             CompletionContext context =
                 new CompletionContext(file, parsedDocument, index, codeDocument);
             if (context.AutoCompleteItems.Count == 0) context.AppendAll();
@@ -75,6 +90,131 @@ namespace SystemVerilogCore.Completion
                 entries.Add(new SignatureEntry { Label = label });
             }
             return entries.Count == 0 ? null : entries;
+        }
+
+        /// <summary>
+        /// Resolves the argument hint from the call text before the caret: finds
+        /// the enclosing <c>(</c>, resolves the called function / task, counts
+        /// the top-level commas before the caret, and names that port.
+        /// </summary>
+        /// <returns>
+        /// The hint, or null when the caret is not inside a call's argument list
+        /// or the callee cannot be resolved (the caller then falls back to the
+        /// partial parse's hint).
+        /// </returns>
+        /// <remarks>
+        /// Only the text between the opening <c>(</c> and the caret is inspected,
+        /// so a call on an earlier line or a nested call in an earlier argument
+        /// cannot shift the count: nesting is tracked with a depth counter, and
+        /// only commas at depth 0 separate arguments.
+        /// </remarks>
+        private static SignatureEntry? ResolveFromText(
+            IVerilogSourceFile file,
+            ParsedDocument parsedDocument,
+            IVerilogTextDocument codeDocument,
+            int index)
+        {
+            int open = FindOpenParenthesis(codeDocument, index, out int argumentIndex);
+            if (open < 0) return null;
+
+            string? callee = ReadCalleeName(codeDocument, open);
+            if (string.IsNullOrEmpty(callee)) return null;
+
+            IPortNameSpace? portNameSpace = ResolvePortNameSpace(parsedDocument, file, index, callee!);
+            if (portNameSpace == null)
+            {
+                // `f(` with nothing typed yet: the caret sits at the end of the
+                // file's parsed text, where there is no enclosing region to take
+                // a scope from. The enclosing BLOCK still answers, and a function
+                // call's arguments are normally typed inside one.
+                Verilog.BuildingBlocks.BuildingBlock? block = parsedDocument.GetBuildingBlockAt(index);
+                portNameSpace = block?.GetNamedElementUpward(callee!) as IPortNameSpace;
+            }
+            if (portNameSpace == null) return null;
+            if (argumentIndex >= portNameSpace.PortsList.Count) return null;
+
+            return new SignatureEntry { Label = portNameSpace.PortsList[argumentIndex].GetLabel().CreateString() };
+        }
+
+        /// <summary>
+        /// The offset of the <c>(</c> that opens the argument list containing
+        /// <paramref name="index"/>, or -1 when the caret is not inside one.
+        /// </summary>
+        /// <param name="argumentIndex">
+        /// How many top-level commas precede the caret, i.e. which argument is
+        /// being typed.
+        /// </param>
+        private static int FindOpenParenthesis(IVerilogTextDocument document, int index, out int argumentIndex)
+        {
+            argumentIndex = 0;
+            if (index <= 0) return -1;
+
+            // Walk back over the current line only: a call that is still open at
+            // the start of the line is not a construct this provider can name
+            // (the opening parenthesis and the callee are on an earlier line).
+            int line = document.GetLineAt(index);
+            int lineStart = document.GetLineStartIndex(line);
+
+            int depth = 0;
+            for (int i = index - 1; i >= lineStart; i--)
+            {
+                char c = document.GetCharAt(i);
+                if (c == ')' || c == ']' || c == '}') { depth++; continue; }
+                if (c == '[' || c == '{')
+                {
+                    if (depth > 0) depth--;
+                    continue;
+                }
+                if (c == '(')
+                {
+                    if (depth == 0) return i;
+                    depth--;
+                    continue;
+                }
+                if (c == ',' && depth == 0) argumentIndex++;
+            }
+            return -1;
+        }
+
+        /// <summary>
+        /// The identifier immediately before <paramref name="open"/> (the called
+        /// function / task name), or null when there is none.
+        /// </summary>
+        private static string? ReadCalleeName(IVerilogTextDocument document, int open)
+        {
+            int end = open - 1;
+            while (end >= 0 && char.IsWhiteSpace(document.GetCharAt(end))) end--;
+            if (end < 0) return null;
+            if (!IsWordChar(document.GetCharAt(end))) return null;
+
+            int start = end;
+            while (start > 0 && IsWordChar(document.GetCharAt(start - 1))) start--;
+            return document.CreateString(start, end - start + 1);
+        }
+
+        private static bool IsWordChar(char c) =>
+            char.IsLetterOrDigit(c) || c == '_' || c == '$';
+
+        /// <summary>
+        /// The called function / task's port list, looked up in the scope around
+        /// <paramref name="index"/> and then in the project's compilation units.
+        /// </summary>
+        private static IPortNameSpace? ResolvePortNameSpace(
+            ParsedDocument parsedDocument,
+            IVerilogSourceFile file,
+            int index,
+            string callee)
+        {
+            NameSpace? scope = parsedDocument.GetNameSpace(
+                IndexReference.Create(parsedDocument.IndexReference, index));
+            IPortNameSpace? found = scope?.GetNamedElementUpward(callee) as IPortNameSpace;
+            if (found != null) return found;
+
+            // A function declared at compilation-unit scope is registered in the
+            // unit name space rather than reachable from the block.
+            VerilogProjectSettings? settings = file.ProjectSettings;
+            if (settings == null) return null;
+            return settings.UnitNameSpace.Get(callee) as IPortNameSpace;
         }
     }
 }
