@@ -39,7 +39,6 @@ namespace SystemVerilogCore.Documents
         /// confused.
         /// </summary>
         public const string RootTag = "div";
-        public const string RootStyle = "font-family:var(--vscode-editor-font-family,monospace);white-space:pre;";
 
         /// <summary>
         /// Renders <paramref name="label"/> as a <c>&lt;div&gt;</c> of coloured
@@ -49,8 +48,13 @@ namespace SystemVerilogCore.Documents
         {
             if (label == null) return null;
 
+            // The wrapper carries NO style attribute. VS Code's markdown
+            // sanitizer only understands `color` / `background-color`
+            // (microsoft/vscode#121497); any other property makes the whole
+            // style attribute suspect, and a wrapper style buys nothing anyway -
+            // the colour is on the spans.
             StringBuilder sb = new();
-            sb.Append('<').Append(RootTag).Append(" style=\"").Append(RootStyle).Append("\">");
+            sb.Append('<').Append(RootTag).Append('>');
 
             bool wroteAny = false;
             foreach (VerilogLabelRun run in label.Runs)
@@ -90,6 +94,6 @@ namespace SystemVerilogCore.Documents
         /// </remarks>
         public static bool ContainsMarkup(string? markdown) =>
             !string.IsNullOrEmpty(markdown)
-            && markdown!.Contains("<" + RootTag + " style=\"", System.StringComparison.Ordinal);
+            && markdown!.Contains("<span style=\"color:", System.StringComparison.Ordinal);
     }
 }
