@@ -139,7 +139,20 @@ namespace SystemVerilogCore.Verilog
             }
             if (CandidateStartIndex - parseBlockIndex < 1) return;
 
-            string blockText = codeDocument.CreateString(parseBlockIndex, CandidateStartIndex - parseBlockIndex);
+            // The partial parse must see EVERYTHING up to the caret, not up to
+            // the start of the last token.
+            //
+            // CandidateStartIndex is the start of the word being typed, which is
+            // what the completion candidate list replaces. Cutting the parse
+            // text there also removed the token before it - and inside an
+            // argument list that token is the `(` or the `,` that says WHICH
+            // argument is being typed. The parser then saw `f(` / `f(1` and
+            // could not name the argument at all, and saw `f(1` for the text
+            // `f(1,` so it named the previous one.
+            int parseTextEnd = index;
+            if (parseTextEnd < parseBlockIndex) parseTextEnd = parseBlockIndex;
+            if (parseTextEnd > codeDocument.Length) parseTextEnd = codeDocument.Length;
+            string blockText = codeDocument.CreateString(parseBlockIndex, parseTextEnd - parseBlockIndex);
             // Throw-away buffer for the partial parse: a contract-only document
             // is enough, so this no longer builds the plugin's CodeDocument
             // (which would pull in the editor's document type).
