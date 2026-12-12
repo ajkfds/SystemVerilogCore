@@ -65,7 +65,7 @@ namespace SystemVerilogCore.Documents
                 {
                     sb.Append("<span style=\"color:")
                       .Append(VerilogColorPalette.ToHex(colorType))
-                      .Append("\">")
+                      .Append(";\">")
                       .Append(text)
                       .Append("</span>");
                 }
