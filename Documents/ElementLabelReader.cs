@@ -70,6 +70,31 @@ namespace SystemVerilogCore.Documents
         }
 
         /// <summary>
+        /// The plain signature as a label, for the inline-coloured HTML form
+        /// (the counterpart of <see cref="BuildSignatureMarkdown"/>).
+        /// </summary>
+        /// <remarks>
+        /// A building block has no parser label of its own, so the signature is
+        /// one keyword run plus the name. Building it as a
+        /// <see cref="VerilogLabel"/> rather than a string keeps the HTML
+        /// renderer free of a "this text is a signature" special case.
+        /// </remarks>
+        public static VerilogLabel? BuildSignatureLabel(ISystemVerilogNamedElement? element)
+        {
+            if (element == null) return null;
+            if (string.IsNullOrEmpty(element.Name)) return null;
+
+            string signature = HoverContent.BuildSignature(element);
+            if (string.IsNullOrEmpty(signature)) return null;
+
+            VerilogLabel label = new();
+            // The whole signature is one declaration keyword run: that is what
+            // the fence's grammar paints too (module / interface / package ...).
+            label.AppendText(signature, VerilogColorType.Keyword);
+            return label;
+        }
+
+        /// <summary>
         /// The label the editor's mouse-over hint renders for this element, or
         /// null when the element type has no label.
         /// </summary>

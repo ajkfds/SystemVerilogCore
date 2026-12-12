@@ -116,15 +116,38 @@ namespace SystemVerilogCore.Documents
         /// parse can pass its richer label here and keep the annotation lines,
         /// while the messages still come from the hint.
         /// </remarks>
-        public static string? ToMarkdown(VerilogHintContent? content, string? labelBlock)
+        public static string? ToMarkdown(VerilogHintContent? content, string? labelBlock) =>
+            ToMarkdown(content, labelBlock, html: false);
+
+        /// <summary>
+        /// Renders the hint, choosing the label's form.
+        /// </summary>
+        /// <param name="content">The hint content.</param>
+        /// <param name="labelBlock">
+        /// A pre-rendered label block, or null to render <c>content.Label</c>.
+        /// </param>
+        /// <param name="html">
+        /// Render the label as inline-coloured HTML instead of a fenced code
+        /// block. The host must mark the markdown trusted for the colours to
+        /// show; see <see cref="VerilogLabelHtml"/>.
+        /// </param>
+        /// <remarks>
+        /// The messages stay plain markdown either way - only the label carries
+        /// palette colours, and only it has two forms.
+        /// </remarks>
+        public static string? ToMarkdown(
+            VerilogHintContent? content, string? labelBlock, bool html)
         {
             if (content == null) return null;
 
             string? messages = MessagesToMarkdown(content);
-            string? label = labelBlock ?? ToLabelMarkdown(content.Label);
+            string? label = labelBlock
+                ?? (html ? VerilogLabelHtml.ToHtml(content.Label) : ToLabelMarkdown(content.Label));
 
             if (messages == null) return label;
             if (label == null) return messages;
+            // An HTML block must not be glued to the message paragraph with a
+            // single newline: markdown would fold it into the paragraph.
             return messages + "\n\n" + label;
         }
 
