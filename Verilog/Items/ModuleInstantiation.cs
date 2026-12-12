@@ -683,7 +683,15 @@ namespace SystemVerilogCore.Verilog.Items
             ordered_port_connection ::= { attribute_instance } [ expression ]
              */
             int i = 0;
-            while (!word.Eof && word.Text != ")")
+            // The EOF check has to be INSIDE a loop that can reach it.
+            //
+            // This used to be `while (!word.Eof && word.Text != ")")` with an
+            // EOF hint at the top of the body - which the loop condition had
+            // already excluded, so the hint for "just after (" / "just after ,"
+            // could never fire. Ordered (positional) connections therefore
+            // showed NO popup at all, while named connections (a different
+            // function) worked.
+            while (true)
             {
                 // (EOF just after "(" or ","): hint for the next ordered port
                 if (word.CompletionContext != null && word.Eof)
@@ -696,6 +704,7 @@ namespace SystemVerilogCore.Verilog.Items
                     if (port != null) word.CompletionContext.CarletPopupItems.Add(port.GetLabel());
                     return;
                 }
+                if (word.Eof || word.Text == ")") break;
                 // Check for wildcard port connection .*
                 if (word.Text == ".*")
                 {
