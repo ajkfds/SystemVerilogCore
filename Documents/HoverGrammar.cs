@@ -224,6 +224,21 @@ namespace SystemVerilogCore.Documents
                     ["port-label"] = new JsonObject
                     {
                         ["patterns"] = new JsonArray(
+                            // A REGISTER port writes "reg " before the dimensions
+                            // (Port.GetLabel does so only when the data object is a
+                            // Reg), so the text does identify it - the rule just has
+                            // to look for that word. It MUST come first: TextMate
+                            // takes the first matching rule, and the general rule
+                            // below also matches this label.
+                            new JsonObject
+                            {
+                                ["match"] = "\\b(input|output|inout|ref)\\b\\s*reg\\b([^\\n]*?)\\b([A-Za-z_][A-Za-z0-9_$]*)\\b(\\s*(?://.*)?)$",
+                                ["captures"] = new JsonObject
+                                {
+                                    ["1"] = new JsonObject { ["name"] = "keyword.operator.direction.systemverilog" },
+                                    ["3"] = new JsonObject { ["name"] = "variable.other.port-register.systemverilog" },
+                                },
+                            },
                             new JsonObject
                             {
                                 ["match"] = "\\b(input|output|inout|ref)\\b([^\\n]*?)\\b([A-Za-z_][A-Za-z0-9_$]*)\\b(\\s*(?://.*)?)$",
@@ -295,7 +310,11 @@ namespace SystemVerilogCore.Documents
                 // variable port uses its own run colour, which the grammar
                 // cannot distinguish from text, so Net is the declaration colour
                 // the hover shows).
-                Scope("variable.other.port.systemverilog", palette, "Net"));
+                Scope("variable.other.port.systemverilog", palette, "Net"),
+                // A reg port's name is the Register slot, which the rule above
+                // cannot know (it only sees text). The "reg " variant rule puts
+                // this scope on the name instead.
+                Scope("variable.other.port-register.systemverilog", palette, "Register"));
 
             JsonSerializerOptions options = new()
             {
