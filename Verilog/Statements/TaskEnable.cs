@@ -119,14 +119,20 @@ namespace SystemVerilogCore.Verilog.Statements
                     }
                     if (word.Text == ",")
                     {
+                        // Step past the comma FIRST, then ask whether the text
+                        // ends there. The old order checked word.Eof while the
+                        // current token was still the ",", which is never EOF, so
+                        // this hint never fired; the loop then landed on the
+                        // empty token at the end and exited, showing nothing.
+                        word.MoveNext();
+                        portCount++;
+
                         // (EOF just after ","): hint for the next argument
                         if (word.CompletionContext != null && word.Eof)
                         {
-                            Expressions.ListOfArguments.AppendArgumentPopupItems(word.CompletionContext, task, portCount + 1);
+                            Expressions.ListOfArguments.AppendArgumentPopupItems(word.CompletionContext, task, portCount);
                             return taskEnable;
                         }
-                        word.MoveNext();
-                        portCount++;
                         continue;
                     }
                     else
