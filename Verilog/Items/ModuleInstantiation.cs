@@ -71,29 +71,80 @@ namespace SystemVerilogCore.Verilog.Items
             public readonly IndexReference LastIndexReference;
             public readonly string Name;
         }
-        public void AppendLabel(IndexReference iref, SystemVerilogCore.Documents.VerilogLabel label)
+        /// <summary>
+        /// The named-port reference this instance writes at <paramref name="index"/>
+        /// (the <c>AAA</c> of <c>.AAA (BBB)</c>), or null.
+        /// </summary>
+        /// <remarks>
+        /// The range covers the port IDENTIFIER only, so a position on the
+        /// connected expression (<c>BBB</c>) does not match: that side is a
+        /// data-object reference and resolves through its own element.
+        /// </remarks>
+        public PortReference? GetPortReferenceAt(IndexReference iref)
         {
-            PortReference? portRef = null;
             foreach (PortReference pRef in PortReferences)
             {
                 if (iref.IsSmallerThan(pRef.BeginIndexReference)) continue;
                 if (iref.IsGreaterThan(pRef.LastIndexReference)) continue;
-                portRef = pRef;
-                break;
+                return pRef;
             }
-            if (portRef == null) return;
+            return null;
+        }
 
-            string portName = portRef.Name;
-            // Resolve in the project that defines the module (the "@project"
-            // target when specified); the local project's DefinitionNameSpace
-            // does not contain a cross-project module.
+        /// <summary>
+        /// The <see cref="Port"/> that <paramref name="portName"/> names on the
+        /// instantiated module, or null when it cannot be resolved.
+        /// </summary>
+        /// <remarks>
+        /// Resolved in the project that DEFINES the module (the
+        /// <c>// @project</c> target when one is given): the local project's
+        /// definition name space does not contain a cross-project module.
+        /// </remarks>
+        public Port? ResolvePort(string portName)
+        {
+            if (string.IsNullOrEmpty(portName)) return null;
+
             SystemVerilogCore.Projects.IVerilogProject sourceProject = GetInstancedBuildingBlockProject();
             VerilogProjectSettings? sourceProjectProperty = sourceProject.Settings;
-            if (sourceProjectProperty == null) return;
-            Module? originalModule = sourceProjectProperty.DefinitionNameSpace.Get(SourceName) as Module;
-            if (originalModule == null) return;
-            if (!originalModule.Ports.ContainsKey(portName)) return;
-            Verilog.DataObjects.Port port = originalModule.Ports[portName];
+            if (sourceProjectProperty == null) return null;
+
+            Module? originalModule =
+                sourceProjectProperty.DefinitionNameSpace.Get(SourceName) as Module;
+            if (originalModule == null) return null;
+
+            return originalModule.Ports.TryGetValue(portName, out Port? port) ? port : null;
+        }
+
+        /// <summary>
+        /// What a mouse-over popup at <paramref name="index"/> should describe
+        /// for this instantiation: the connected PORT's declaration when the
+        /// position is on a named-port identifier (<c>.AAA</c>), or null.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>Why this lives on the instantiation.</b> The named-port identifier
+        /// is not a symbol of its own: it is a label on the connection, so the
+        /// element table has nothing to resolve there and the hover came back
+        /// empty. The instance is what knows both the written name and the
+        /// module it instantiates, so it is the right owner of the rule.
+        /// </para>
+        /// <para>
+        /// Returns the <see cref="Port"/> rather than a rendered label so a host
+        /// can add its own information (direction, width, comment annotations)
+        /// without this method having to know what the popup will contain.
+        /// </para>
+        /// </remarks>
+        public Port? GetPopupElementAt(IndexReference iref)
+        {
+            PortReference? portRef = GetPortReferenceAt(iref);
+            if (portRef == null) return null;
+            return ResolvePort(portRef.Name);
+        }
+
+        public void AppendLabel(IndexReference iref, SystemVerilogCore.Documents.VerilogLabel label)
+        {
+            Port? port = GetPopupElementAt(iref);
+            if (port == null) return;
             label.AppendLabel(port.GetLabel());
         }
 

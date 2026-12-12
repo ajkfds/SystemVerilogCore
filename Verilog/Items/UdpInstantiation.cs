@@ -57,23 +57,51 @@ namespace SystemVerilogCore.Verilog.Items
             public readonly string Name;
         }
 
-        public void AppendLabel(IndexReference iref, SystemVerilogCore.Documents.VerilogLabel label)
+        /// <summary>
+        /// The named-port reference this instance writes at
+        /// <paramref name="index"/> (the <c>AAA</c> of <c>.AAA (BBB)</c>), or null.
+        /// </summary>
+        public PortReference? GetPortReferenceAt(IndexReference iref)
         {
-            PortReference? portRef = null;
             foreach (PortReference pRef in PortReferences)
             {
                 if (iref.IsSmallerThan(pRef.BeginIndexReference)) continue;
                 if (iref.IsGreaterThan(pRef.LastIndexReference)) continue;
-                portRef = pRef;
-                break;
+                return pRef;
             }
-            if (portRef == null) return;
+            return null;
+        }
 
-            string portName = portRef.Name;
-            Primitive? originalPrimitive = ProjectProperty.DefinitionNameSpace.Get(SourceName) as Primitive;
-            if (originalPrimitive == null) return;
-            if (!originalPrimitive.Ports.ContainsKey(portName)) return;
-            Verilog.DataObjects.Port port = originalPrimitive.Ports[portName];
+        /// <summary>
+        /// The <see cref="Port"/> that <paramref name="portName"/> names on the
+        /// instantiated primitive, or null.
+        /// </summary>
+        public Port? ResolvePort(string portName)
+        {
+            if (string.IsNullOrEmpty(portName)) return null;
+
+            Primitive? originalPrimitive =
+                ProjectProperty.DefinitionNameSpace.Get(SourceName) as Primitive;
+            if (originalPrimitive == null) return null;
+
+            return originalPrimitive.Ports.TryGetValue(portName, out Port? port) ? port : null;
+        }
+
+        /// <summary>
+        /// What a mouse-over popup at <paramref name="index"/> should describe:
+        /// the connected PORT when the position is on a named-port identifier.
+        /// </summary>
+        public Port? GetPopupElementAt(IndexReference iref)
+        {
+            PortReference? portRef = GetPortReferenceAt(iref);
+            if (portRef == null) return null;
+            return ResolvePort(portRef.Name);
+        }
+
+        public void AppendLabel(IndexReference iref, SystemVerilogCore.Documents.VerilogLabel label)
+        {
+            Port? port = GetPopupElementAt(iref);
+            if (port == null) return;
             label.AppendLabel(port.GetLabel());
         }
 

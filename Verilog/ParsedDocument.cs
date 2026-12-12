@@ -573,6 +573,20 @@ namespace SystemVerilogCore.Verilog
             }
 
             SystemVerilogCore.Documents.VerilogLabel elementLabel = new();
+
+            // A named-port identifier (the AAA of `.AAA (BBB)`) is not a symbol:
+            // it is a label on the connection, so the element table has nothing
+            // to resolve and the popup came back empty. Ask the enclosing
+            // INSTANTIATION instead - it knows the written port name and the
+            // module it instantiates - and describe the connected port.
+            DataObjects.Port? connectedPort = GetPortConnectionAt(index);
+            if (connectedPort != null)
+            {
+                elementLabel.AppendLabel(connectedPort.GetLabel());
+                content.Label = elementLabel;
+                return content;
+            }
+
             if (element != null)
             {
                 if (element is DataObject)
@@ -599,6 +613,85 @@ namespace SystemVerilogCore.Verilog
             }
             content.Label = elementLabel;
             return content;
+        }
+
+        /// <summary>
+        /// The instantiated module's port connected at <paramref name="index"/>
+        /// by a NAMED port connection (the <c>AAA</c> of <c>.AAA (BBB)</c>), or
+        /// null when the position is not on one.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Walks the document regions (the same table the partial parse uses) for
+        /// the enclosing module / program / UDP instantiation and asks it to
+        /// resolve the port it writes there. A named-port identifier is not a
+        /// symbol of its own, so nothing else can answer for it.
+        /// </para>
+        /// <para>
+        /// Returns null for the connected EXPRESSION (<c>BBB</c>): that side is a
+        /// real data-object reference and resolves through the element table.
+        /// </para>
+        /// </remarks>
+        public DataObjects.Port? GetPortConnectionAt(int index)
+        {
+            if (Root == null) return null;
+
+            IndexReference iref = IndexReference.Create(IndexReference, index);
+
+            // The enclosing name space first (the instance lives in a module
+            // body), then every building block as a fallback for a position the
+            // region table does not cover.
+            NameSpace? scope = GetNameSpace(iref);
+            DataObjects.Port? port = FindPortConnectionIn(scope, iref);
+            if (port != null) return port;
+
+            foreach (var kvp in Root.BuildingBlocks)
+            {
+                port = FindPortConnectionIn(kvp.Value, iref);
+                if (port != null) return port;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Searches <paramref name="nameSpace"/>'s document regions for a named
+        /// port connection covering <paramref name="iref"/>.
+        /// </summary>
+        private static DataObjects.Port? FindPortConnectionIn(NameSpace? nameSpace, IndexReference iref)
+        {
+            if (nameSpace == null) return null;
+
+            foreach (Items.IDocumentRegeion region in nameSpace.DocumentRegions)
+            {
+                if (region.BeginIndexReference == null) continue;
+                if (iref.IsSmallerThan(region.BeginIndexReference)) continue;
+                if (region.LastIndexReference == null) continue;
+                if (iref.IsGreaterThan(region.LastIndexReference)) continue;
+
+                if (region is Items.ModuleInstantiation module)
+                {
+                    DataObjects.Port? port = module.GetPopupElementAt(iref);
+                    if (port != null) return port;
+                }
+                else if (region is Items.ProgramInstantiation program)
+                {
+                    DataObjects.Port? port = program.GetPopupElementAt(iref);
+                    if (port != null) return port;
+                }
+                else if (region is Items.UdpInstantiation udp)
+                {
+                    DataObjects.Port? port = udp.GetPopupElementAt(iref);
+                    if (port != null) return port;
+                }
+                else if (region is NameSpace nested)
+                {
+                    // A nested scope (begin/end, generate, ...) keeps its own
+                    // regions; the instance may be inside one.
+                    DataObjects.Port? port = FindPortConnectionIn(nested, iref);
+                    if (port != null) return port;
+                }
+            }
+            return null;
         }
 
         private bool getPopupTarget(int index, out NameSpace? nameSpace, out INamedElement? element)
