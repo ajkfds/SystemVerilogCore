@@ -146,10 +146,16 @@ namespace SystemVerilogCore.Documents
                 // also carry a trailing `// @sync:clk` comment. TextMate takes
                 // the first matching rule, so the annotation has to be tried
                 // before the line-comment rule that would swallow it.
+                // #port-label comes before #keywords / #types so the capture
+                // wins over the generic keyword match for the whole line: a
+                // pattern that already matched stops the scan, so the direction
+                // keyword is coloured by the capture (same colour) and the port
+                // name by its own scope.
                 ["patterns"] = new JsonArray(
                     Include("#annotations"),
                     Include("#comments"),
                     Include("#strings"),
+                    Include("#port-label"),
                     Include("#numbers"),
                     Include("#system-tasks"),
                     Include("#macros"),
@@ -201,6 +207,31 @@ namespace SystemVerilogCore.Documents
                             {
                                 ["name"] = "constant.numeric.systemverilog",
                                 ["match"] = "\\b\\d+('s?[bodh][0-9a-fA-F_xzXZ?]+|'[bodh][0-9a-fA-F_xzXZ?]+|\\d*(\\.\\d+)?)\\b",
+                            }),
+                    },
+                    // A port declaration label ("input [7:0] AAA") puts the port
+                    // NAME last, and the name's colour comes from what it is
+                    // (net / register / variable), which the TEXT alone cannot
+                    // tell: "AAA" could be any of them. The grammar therefore
+                    // matches the whole declaration shape and colours the
+                    // trailing identifier through a capture.
+                    //
+                    // This is why the label is rendered as a fenced block: the
+                    // parser's per-run palette indices cannot cross the wire
+                    // (VS Code's markdown sanitizer strips style / class), so the
+                    // fence language is the only colour channel, and a capture is
+                    // the only way to scope one word by its position.
+                    ["port-label"] = new JsonObject
+                    {
+                        ["patterns"] = new JsonArray(
+                            new JsonObject
+                            {
+                                ["match"] = "\\b(input|output|inout|ref)\\b([^\\n]*?)\\b([A-Za-z_][A-Za-z0-9_$]*)\\b(\\s*(?://.*)?)$",
+                                ["captures"] = new JsonObject
+                                {
+                                    ["1"] = new JsonObject { ["name"] = "keyword.operator.direction.systemverilog" },
+                                    ["3"] = new JsonObject { ["name"] = "variable.other.port.systemverilog" },
+                                },
                             }),
                     },
                     ["system-tasks"] = new JsonObject
@@ -258,7 +289,13 @@ namespace SystemVerilogCore.Documents
                 Scope("comment.block.systemverilog", palette, "Comment"),
                 Scope("keyword.other.annotation.systemverilog", palette, "CommentAnnotation"),
                 Scope("support.function.systemverilog", palette, "Variable"),
-                Scope("entity.name.function.preprocessor.systemverilog", palette, "Parameter"));
+                Scope("entity.name.function.preprocessor.systemverilog", palette, "Parameter"),
+                // The port name in a declaration label is painted with the
+                // parser's Net slot (the editor draws it that way; a register /
+                // variable port uses its own run colour, which the grammar
+                // cannot distinguish from text, so Net is the declaration colour
+                // the hover shows).
+                Scope("variable.other.port.systemverilog", palette, "Net"));
 
             JsonSerializerOptions options = new()
             {
