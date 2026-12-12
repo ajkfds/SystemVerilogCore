@@ -32,6 +32,37 @@ namespace SystemVerilogCore.Verilog
     /// <c>Data.VerilogFile</c> implements that contract by delegating to its own
     /// parse result, so the editor keeps its <c>ITextFile</c> base.
     /// </para>
+    ///
+    /// <para>
+    /// <b>The lock never spans a call into the file.</b>
+    /// <see cref="IVerilogNameSpaceFile.FindRootNamedElement"/> reads the file's
+    /// parse result, and asking an unparsed file for one <b>parses it</b>. A
+    /// parse ends in <c>VerilogParser.RegisterRootElements</c> →
+    /// <see cref="Register"/>, i.e. it asks for the <b>write</b> lock on this
+    /// very name space. Holding the read lock across that call therefore
+    /// re-enters the lock from the inside:
+    /// </para>
+    ///
+    /// <list type="bullet">
+    /// <item>on the same thread the policy below
+    /// (<see cref="LockRecursionPolicy.NoRecursion"/>) turns it into a
+    /// <c>LockRecursionException</c>, which aborts the enclosing parse
+    /// half-way;</item>
+    /// <item>across threads it is a plain deadlock - this thread waits for the
+    /// file's build lock while the parsing thread waits for the write lock it
+    /// is holding.</item>
+    /// </list>
+    ///
+    /// <para>
+    /// This is not hypothetical: a <c>// @project &lt;name&gt;</c> instantiation
+    /// resolves through this name space
+    /// (<c>ModuleInstantiation</c> asks the <b>target</b> project's
+    /// <c>DefinitionNameSpace</c> for the module), so resolving the dependency
+    /// is what builds it - inside the lookup. Every reader therefore takes the
+    /// lock only long enough to <b>copy the file reference out</b> of the table,
+    /// and calls <see cref="IVerilogNameSpaceFile.FindRootNamedElement"/> (or a
+    /// caller-supplied predicate) after releasing it.
+    /// </para>
     /// </summary>
     public class RegisterNameSpace<T> : IVerilogNameSpace where T : class
     {
@@ -81,6 +112,10 @@ namespace SystemVerilogCore.Verilog
         /// The file that declared <paramref name="name"/>, or null when the name
         /// is unknown or the file has been collected.
         /// </summary>
+        /// <remarks>
+        /// Safe to hold across the lock: this only reads the weak table and
+        /// returns the reference, it never asks the file for anything.
+        /// </remarks>
         public IVerilogNameSpaceFile? GetFile(string name)
         {
             accessLock.EnterReadLock();
@@ -103,46 +138,58 @@ namespace SystemVerilogCore.Verilog
         /// Every registered name whose declaration matches
         /// <paramref name="isMatched"/>.
         /// </summary>
+        /// <remarks>
+        /// The predicate is a caller-supplied filter over the declared elements
+        /// (<c>e =&gt; e is Module</c>, <c>e =&gt; e is Class</c>, ...), and it
+        /// is applied to elements that were resolved by <b>reading each
+        /// declaring file's parse result</b>. For a file that has not been
+        /// parsed yet that read is a parse, and a parse registers its
+        /// declarations right back into this name space. Running it under the
+        /// read lock is the re-entrancy described on the type: it must happen
+        /// after the lock is released, so the files are resolved first and the
+        /// predicate is applied to that snapshot.
+        /// </remarks>
         public List<string> GetNameList(Func<T, bool> isMatched)
         {
-            List<string> results = new List<string>();
-
+            // Copy the keys out first, then resolve each name WITHOUT the lock:
+            // Get calls into the file, which may parse it (see the type notes).
+            List<string> keys;
             accessLock.EnterReadLock();
             try
             {
-                foreach (var key in fileTable.KeyList())
-                {
-                    T? target = _Get(key);
-                    if (target == null) continue;
-                    if (isMatched(target)) results.Add(key);
-                }
-                return results;
+                keys = fileTable.KeyList();
             }
             finally
             {
                 accessLock.ExitReadLock();
             }
+
+            List<string> results = new List<string>();
+            foreach (string key in keys)
+            {
+                T? target = Get(key);
+                if (target == null) continue;
+                if (isMatched(target)) results.Add(key);
+            }
+            return results;
         }
 
         /// <summary>
         /// Resolves <paramref name="name"/> to its declared element, or null.
         /// </summary>
+        /// <remarks>
+        /// <b>The file is read outside the lock.</b>
+        /// <see cref="IVerilogNameSpaceFile.FindRootNamedElement"/> may parse the
+        /// declaring file, and that parse registers its declarations back into
+        /// this name space (<see cref="Register"/>) - so calling it while holding
+        /// the read lock re-enters the lock. Only the table lookup happens under
+        /// the lock; the reference is then resolved with the lock released.
+        /// </remarks>
         public T? Get(string name)
         {
-            accessLock.EnterReadLock();
-            try
-            {
-                return _Get(name);
-            }
-            finally
-            {
-                accessLock.ExitReadLock();
-            }
-        }
-
-        private T? _Get(string name)
-        {
-            IVerilogNameSpaceFile? file = _GetFile(name);
+            // Lock only for the table lookup, then release before touching the
+            // file: FindRootNamedElement can run a whole parse.
+            IVerilogNameSpaceFile? file = GetFile(name);
             if (file == null) return null;
 
             return file.FindRootNamedElement(name) as T;
