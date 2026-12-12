@@ -38,7 +38,7 @@ namespace SystemVerilogCore.Documents
         /// <see cref="ContainsMarkup"/> looks for, so the two renderings cannot be
         /// confused.
         /// </summary>
-        public const string RootTag = "div";
+
 
         /// <summary>
         /// Renders <paramref name="label"/> as a <c>&lt;div&gt;</c> of coloured
@@ -48,13 +48,11 @@ namespace SystemVerilogCore.Documents
         {
             if (label == null) return null;
 
-            // The wrapper carries NO style attribute. VS Code's markdown
-            // sanitizer only understands `color` / `background-color`
-            // (microsoft/vscode#121497); any other property makes the whole
-            // style attribute suspect, and a wrapper style buys nothing anyway -
-            // the colour is on the spans.
+            // No wrapper element: the output is a bare run of coloured spans.
+            // A wrapping element (div) around them made VS Code render the
+            // colours as plain text, so the run must start with the first span.
             StringBuilder sb = new();
-            sb.Append('<').Append(RootTag).Append('>');
+
 
             bool wroteAny = false;
             foreach (VerilogLabelRun run in label.Runs)
@@ -77,8 +75,16 @@ namespace SystemVerilogCore.Documents
                 }
             }
 
-            sb.Append("</").Append(RootTag).Append('>');
-            return wroteAny ? sb.ToString() : null;
+
+            // A label run can end with CRLF (Net.AppendLabel appends one). A raw
+            // CR inside the markdown makes VS Code treat the whole block as
+            // literal text, so the spans lose their colour - the parser emits
+            // CRLF, the markdown parser wants LF.
+            string html = sb.ToString()
+                .Replace("\r\n", "\n")
+                .Replace('\r', '\n')
+                .TrimEnd('\n');
+            return wroteAny && html.Length > 0 ? html : null;
         }
 
         /// <summary>
