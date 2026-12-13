@@ -1,6 +1,3 @@
-using System.Collections.Generic;
-using System.Text;
-
 namespace SystemVerilogCore.Documents
 {
     /// <summary>
@@ -20,10 +17,26 @@ namespace SystemVerilogCore.Documents
     /// editor shows, at the position the mouse is over.
     /// </para>
     /// <para>
-    /// This type only supplies the two things a host cannot do itself without
-    /// duplicating parser rules: <b>which word</b> is under the caret (the same
-    /// word-character rule the tokenizer uses) and <b>how the hint renders</b>
-    /// (severity glyphs, then the coloured label).
+    /// This type only supplies what a host cannot do itself without duplicating
+    /// parser rules: <b>which word</b> is under the caret (the same
+    /// word-character rule the tokenizer uses) and <b>how the label renders</b>
+    /// (the coloured declaration).
+    /// </para>
+    /// <para>
+    /// <b>The messages are not rendered.</b> A language-server host already
+    /// shows them: VS Code draws the published diagnostics inside the hover
+    /// widget itself (glyph, text and - if the diagnostic carries one - the rule
+    /// id). Appending the same text from the parser put two copies of every
+    /// error in one popup:
+    /// </para>
+    /// <code>
+    /// ● bitwidth mismatch 8 &lt;- 7 (verilog/bit-width-mismatch-8-7)   &lt;- from the diagnostic
+    /// ▲ bit width mismatch 8 &lt;- 7                                    &lt;- from the hint
+    /// </code>
+    /// <para>
+    /// So <see cref="ToMarkdown"/> renders the label only. The messages stay on
+    /// <see cref="VerilogHintContent.Messages"/> for hosts that draw the popup
+    /// themselves (the desktop editor), where no diagnostic widget exists.
     /// </para>
     /// </remarks>
     public static class HintContentReader
@@ -87,12 +100,12 @@ namespace SystemVerilogCore.Documents
             char.IsLetterOrDigit(c) || c == '_' || c == '$';
 
         /// <summary>
-        /// Renders the hint as markdown: the messages at the position, then the
-        /// element's coloured declaration label.
+        /// Renders the hint as markdown: the element's coloured declaration
+        /// label, and nothing else.
         /// </summary>
         /// <returns>
-        /// The markdown, or null when the hint carries neither messages nor a
-        /// label (the caller then has nothing to show).
+        /// The markdown, or null when the hint carries no label (the caller then
+        /// has nothing to show).
         /// </returns>
         public static string? ToMarkdown(VerilogHintContent? content) =>
             ToMarkdown(content, null);
@@ -107,70 +120,26 @@ namespace SystemVerilogCore.Documents
         /// or null to render the hint's label.
         /// </param>
         /// <remarks>
+        /// <para>
         /// The hint resolves its element with a <b>small partial parse of one
         /// line</b>, which is what makes it work at any position - but a
         /// single-line probe cannot see what the enclosing parse recorded about
         /// that element. A comment annotation is the case that matters: the
         /// <c>// @sync:clk</c> line belongs to the declaration in the file's
         /// full parse, so the probe's label omits it. A host that has the full
-        /// parse can pass its richer label here and keep the annotation lines,
-        /// while the messages still come from the hint.
+        /// parse can pass its richer label here and keep the annotation lines.
+        /// </para>
+        /// <para>
+        /// <b>The messages are deliberately not rendered here</b> - the host's
+        /// hover already shows them as diagnostics, so appending them again put
+        /// two copies of every error in one popup. See the class remarks.
+        /// </para>
         /// </remarks>
         public static string? ToMarkdown(VerilogHintContent? content, string? labelBlock)
         {
             if (content == null) return null;
-
-            string? messages = MessagesToMarkdown(content);
-            string? label = labelBlock ?? VerilogLabelHtml.ToHtml(content.Label);
-
-            if (messages == null) return label;
-            if (label == null) return messages;
-            // An HTML block must not be glued to the message paragraph with a
-            // single newline: markdown would fold it into the paragraph.
-            return messages + "\n\n" + label;
+            return labelBlock ?? VerilogLabelHtml.ToHtml(content.Label);
         }
 
-        /// <summary>
-        /// The messages at the position as one markdown line each:
-        /// <c>glyph message</c>.
-        /// </summary>
-        /// <remarks>
-        /// Each line is its own paragraph (<c>\n\n</c>), because a single
-        /// newline inside a markdown paragraph is rendered as a space - the
-        /// messages would otherwise run together on one line.
-        /// </remarks>
-        public static string? MessagesToMarkdown(VerilogHintContent? content)
-        {
-            if (content == null || content.Messages.Count == 0) return null;
-
-            StringBuilder sb = new();
-            foreach (VerilogHintMessage message in content.Messages)
-            {
-                if (sb.Length > 0) sb.Append("\n\n");
-                sb.Append(SeverityGlyph(message.Severity));
-                sb.Append(' ');
-                sb.Append(message.Text);
-            }
-            return sb.ToString();
-        }
-
-        /// <summary>
-        /// Severity glyph, matching the Messages pane
-        /// (<c>MessageListController.SeverityGlyph</c>) so one design reads the
-        /// same in both places.
-        /// </summary>
-        /// <remarks>
-        /// Kept here rather than shared with the pane because the pane keys its
-        /// glyphs by the wire severity string while a hint carries the parser's
-        /// <see cref="VerilogHintSeverity"/>; a shared table would need a
-        /// translation layer that is larger than the table.
-        /// </remarks>
-        public static string SeverityGlyph(VerilogHintSeverity severity) => severity switch
-        {
-            VerilogHintSeverity.Error => "\u25cf",    // filled circle
-            VerilogHintSeverity.Warning => "\u25b2",  // triangle
-            VerilogHintSeverity.Notice => "\u25a0",   // square
-            _ => "\u25cb",                            // hollow circle
-        };
     }
 }
