@@ -51,6 +51,43 @@ namespace SystemVerilogCore.Completion
             ParsedDocument parsedDocument,
             int index)
         {
+            IReadOnlyList<VerilogLabel>? labels =
+                GetSignatureLabels(file, parsedDocument, index);
+            if (labels == null) return null;
+
+            List<SignatureEntry> entries = new List<SignatureEntry>();
+            foreach (VerilogLabel label in labels)
+            {
+                entries.Add(new SignatureEntry { Label = label.CreateString() });
+            }
+            return entries;
+        }
+
+        /// <summary>
+        /// The same hints as <see cref="GetSignatures"/>, but as the parser's
+        /// own <see cref="VerilogLabel"/> runs instead of flattened text, or null
+        /// when there is no hint at the caret.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>Why the labels and not the strings.</b> A label is a list of text
+        /// runs each carrying a palette index, so a host can draw it in colour.
+        /// The standard LSP signature help cannot: its
+        /// <c>SignatureInformation.label</c> is plain text, which is why that
+        /// popup is monochrome. A host that wants the hint coloured renders it
+        /// from here (the language server puts it in the hover, whose inline
+        /// HTML keeps the palette colours).
+        /// </para>
+        /// <para>
+        /// <see cref="GetSignatures"/> is a projection of this, so the two
+        /// cannot drift.
+        /// </para>
+        /// </remarks>
+        public static IReadOnlyList<VerilogLabel>? GetSignatureLabels(
+            IVerilogSourceFile file,
+            ParsedDocument parsedDocument,
+            int index)
+        {
             if (file == null || parsedDocument == null) return null;
             if (index < 0) return null;
 
@@ -64,17 +101,20 @@ namespace SystemVerilogCore.Completion
                 new CompletionContext(file, parsedDocument, index, codeDocument);
             if (context.AutoCompleteItems.Count == 0) context.AppendAll();
 
-            List<SignatureEntry> entries = new List<SignatureEntry>();
+            List<VerilogLabel> labels = new List<VerilogLabel>();
             HashSet<string> seen = new HashSet<string>();
             foreach (VerilogLabel item in context.CarletPopupItems)
             {
                 if (item == null) continue;
                 string label = item.CreateString();
                 if (string.IsNullOrEmpty(label)) continue;
+                // The parser can record the same hint twice (a named port is
+                // reached from both the reference and the connection). Compare
+                // the TEXT: the labels are separate objects.
                 if (!seen.Add(label)) continue;
-                entries.Add(new SignatureEntry { Label = label });
+                labels.Add(item);
             }
-            return entries.Count == 0 ? null : entries;
+            return labels.Count == 0 ? null : labels;
         }
     }
 }
