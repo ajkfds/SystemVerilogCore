@@ -1597,9 +1597,14 @@ namespace SystemVerilogCore.Verilog.Items
                 if (port.PortGroupName != portGroupName)
                 {
                     portGroupName = port.PortGroupName;
-                    // The group comment annotates the rows below it, so it is
-                    // indented with them (it used to start at column 0).
-                    sb.Append(memberIndent).Append("// ");
+                    // The group comment sits at the STATEMENT's indent, NOT the
+                    // members' one. It comments on the connection LIST, which is
+                    // why the snippet builder writes it that way too
+                    // (SnippetBuilder.BuildInstantiationTemplate uses `indent`);
+                    // writing it at `memberIndent` here made autoFormat move the
+                    // comment one tab right on an instantiation the snippet had
+                    // produced.
+                    sb.Append(indent).Append("// ");
                     sb.Append(portGroupName);
                     sb.Append("\n");
                 }

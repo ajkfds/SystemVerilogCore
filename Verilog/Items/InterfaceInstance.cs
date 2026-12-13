@@ -741,7 +741,10 @@ namespace SystemVerilogCore.Verilog.Items
                 if (port.PortGroupName != portGroupName)
                 {
                     portGroupName = port.PortGroupName;
-                    sb.Append(memberIndent).Append("// ");
+                    // The STATEMENT's indent, like ModuleInstantiation and the
+                    // snippet builder: the group comment annotates the
+                    // connection list, not a single member row.
+                    sb.Append(indent).Append("// ");
                     sb.Append(portGroupName);
                     sb.Append("\r\n");
                 }
