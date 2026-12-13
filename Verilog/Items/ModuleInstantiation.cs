@@ -1520,6 +1520,15 @@ namespace SystemVerilogCore.Verilog.Items
             StringBuilder sb = new StringBuilder();
             bool first;
 
+            // The contents of the parentheses sit ONE tab deeper than the
+            // statement: the statement is written at the caret's own indent, so
+            // a list member at the same indent reads as a sibling statement.
+            // SnippetBuilder.BuildInstantiationTemplate already writes
+            // "indent + tab" for the same lists - the two disagreed, so
+            // autoFormat flattened an instantiation that Insert Module Instance
+            // had indented correctly.
+            string memberIndent = indent + "\t";
+
             sb.Append(SourceName);
             if (ModuleNameComment != null && ModuleNameComment != "")
             {
@@ -1544,7 +1553,7 @@ namespace SystemVerilogCore.Verilog.Items
                 foreach (var paramName in instancedModule.PortParameterNameList)
                 {
                     if (!first) sb.Append(",\n");
-                    sb.Append(indent);
+                    sb.Append(memberIndent);
                     sb.Append(".");
                     sb.Append(paramName);
                     sb.Append("\t( ");
@@ -1566,7 +1575,11 @@ namespace SystemVerilogCore.Verilog.Items
                     sb.Append(" )");
                     first = false;
                 }
-                sb.Append("\n) ");
+                // The closing parenthesis sits at the STATEMENT's indent, not
+                // the members': it belongs to the statement line, and putting it
+                // at column 0 was what made a reformatted instantiation look
+                // like it had fallen out of its enclosing module.
+                sb.Append("\n").Append(indent).Append(") ");
             }
 
             sb.Append(Name);
@@ -1584,11 +1597,13 @@ namespace SystemVerilogCore.Verilog.Items
                 if (port.PortGroupName != portGroupName)
                 {
                     portGroupName = port.PortGroupName;
-                    sb.Append("// ");
+                    // The group comment annotates the rows below it, so it is
+                    // indented with them (it used to start at column 0).
+                    sb.Append(memberIndent).Append("// ");
                     sb.Append(portGroupName);
                     sb.Append("\n");
                 }
-                sb.Append(indent);
+                sb.Append(memberIndent);
                 sb.Append(".");
                 sb.Append(port.Name);
                 sb.Append("\t");
@@ -1600,7 +1615,8 @@ namespace SystemVerilogCore.Verilog.Items
                 sb.Append(" )");
                 first = false;
             }
-            sb.Append("\n);");
+            // Closing parenthesis + semicolon back at the statement's indent.
+            sb.Append("\n").Append(indent).Append(");");
 
 
             return sb.ToString();

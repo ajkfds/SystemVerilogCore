@@ -765,6 +765,10 @@ namespace SystemVerilogCore.Verilog.Items
             StringBuilder sb = new StringBuilder();
             bool first;
 
+            // Contents of the parentheses sit one tab deeper than the statement
+            // (see ModuleInstantiation.CreateString for why).
+            string memberIndent = indent + "\t";
+
             sb.Append(SourceName);
             sb.Append(" ");
 
@@ -776,7 +780,7 @@ namespace SystemVerilogCore.Verilog.Items
                 foreach (var paramName in instancedProgram.PortParameterNameList)
                 {
                     if (!first) sb.Append(",\n");
-                    sb.Append(indent);
+                    sb.Append(memberIndent);
                     sb.Append(".");
                     sb.Append(paramName);
                     sb.Append("\t( ");
@@ -787,7 +791,7 @@ namespace SystemVerilogCore.Verilog.Items
                     sb.Append(" )");
                     first = false;
                 }
-                sb.Append("\n) ");
+                sb.Append("\n").Append(indent).Append(") ");
             }
 
             sb.Append(Name);
@@ -802,11 +806,11 @@ namespace SystemVerilogCore.Verilog.Items
                 if (port.PortGroupName != portGroupName)
                 {
                     portGroupName = port.PortGroupName;
-                    sb.Append("// ");
+                    sb.Append(memberIndent).Append("// ");
                     sb.Append(portGroupName);
                     sb.Append("\n");
                 }
-                sb.Append(indent);
+                sb.Append(memberIndent);
                 sb.Append(".");
                 sb.Append(port.Name);
                 sb.Append("\t");
@@ -818,7 +822,7 @@ namespace SystemVerilogCore.Verilog.Items
                 sb.Append(" )");
                 first = false;
             }
-            sb.Append("\n);");
+            sb.Append("\n").Append(indent).Append(");");
 
             return sb.ToString();
         }
