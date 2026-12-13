@@ -182,6 +182,30 @@ namespace SystemVerilogCore.Ui
         /// <summary>How to render it.</summary>
         [JsonPropertyName("kind")]
         public UiTextKind Kind { get; init; }
+
+        /// <summary>
+        /// True when this text is one line that must not be wrapped: the host
+        /// keeps it on a single line and scrolls the view sideways instead.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Separate from <see cref="Kind"/> on purpose. <see cref="Kind"/> is
+        /// <b>one</b> choice - a text is normal, muted, monospace, an error, ...
+        /// - while "must not wrap" is orthogonal: a warning line can also be a
+        /// single line. Folding it into the enum would have made the Messages
+        /// rows lose their severity colour the moment they stopped wrapping.
+        /// </para>
+        /// <para>
+        /// Used by the Messages pane: a row is <c>glyph[line] message</c>, and
+        /// wrapping it in a narrow sidebar split the text mid-word so that
+        /// consecutive entries ran together. <b>Whether</b> a text is one line is
+        /// a domain decision (it follows from the row's shape), so the server
+        /// states it; <b>how</b> to honour it (a horizontal scrollbar, an
+        /// ellipsis, ...) is the host's.
+        /// </para>
+        /// </remarks>
+        [JsonPropertyName("noWrap")]
+        public bool NoWrap { get; init; }
     }
 
     /// <summary>A push button.</summary>
