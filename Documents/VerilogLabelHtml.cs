@@ -10,19 +10,19 @@ namespace SystemVerilogCore.Documents
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>Why this exists next to <see cref="VerilogLabelRuns"/>.</b> The fenced
-    /// block lets a TextMate grammar re-derive the colours from the TEXT, which
-    /// works only where the text identifies the colour (a direction keyword, a
-    /// number). A port NAME cannot be identified that way - the same word is a
-    /// net, a register or a variable depending on what the parser resolved - so
-    /// the grammar has to guess and gets some of them wrong.
+    /// <b>Why inline HTML and not a fenced code block.</b> A fence would let a
+    /// TextMate grammar re-derive the colours from the TEXT, which works only
+    /// where the text identifies the colour (a direction keyword, a number). A
+    /// port NAME cannot be identified that way - the same word is a net, a
+    /// register or a variable depending on what the parser resolved - so the
+    /// grammar has to guess and gets some of them wrong. That form is gone.
     /// </para>
     /// <para>
     /// This renderer carries the palette index the parser actually recorded, so
-    /// the colour is exact. It is opt-in: the host must set
-    /// <c>supportHtml</c> and <c>isTrusted</c> on the markdown it builds,
-    /// because VS Code's sanitizer strips <c>style</c> otherwise. See
-    /// <see cref="ContainsMarkup"/> for how the two forms are told apart.
+    /// the colour is exact. The host must set <c>supportHtml</c> on the markdown
+    /// it builds, because VS Code's sanitizer strips <c>style</c> otherwise;
+    /// <c>isTrusted</c> is <b>not</b> needed (measured). See
+    /// <see cref="ContainsMarkup"/> for how the host detects this form.
     /// </para>
     /// <para>
     /// <b>Every text run is HTML-encoded.</b> The label contains file content
@@ -34,14 +34,7 @@ namespace SystemVerilogCore.Documents
     public static class VerilogLabelHtml
     {
         /// <summary>
-        /// The wrapper element every rendered label is put in. It is what
-        /// <see cref="ContainsMarkup"/> looks for, so the two renderings cannot be
-        /// confused.
-        /// </summary>
-
-
-        /// <summary>
-        /// Renders <paramref name="label"/> as a <c>&lt;div&gt;</c> of coloured
+        /// Renders <paramref name="label"/> as a bare run of coloured
         /// <c>&lt;span&gt;</c>s, or null when the label carries no text.
         /// </summary>
         public static string? ToHtml(VerilogLabel? label)
@@ -52,7 +45,6 @@ namespace SystemVerilogCore.Documents
             // A wrapping element (div) around them made VS Code render the
             // colours as plain text, so the run must start with the first span.
             StringBuilder sb = new();
-
 
             bool wroteAny = false;
             foreach (VerilogLabelRun run in label.Runs)
@@ -75,7 +67,6 @@ namespace SystemVerilogCore.Documents
                 }
             }
 
-
             // A label run can end with CRLF (Net.AppendLabel appends one). A raw
             // CR inside the markdown makes VS Code treat the whole block as
             // literal text, so the spans lose their colour - the parser emits
@@ -88,15 +79,14 @@ namespace SystemVerilogCore.Documents
         }
 
         /// <summary>
-        /// True when <paramref name="markdown"/> is HTML this renderer produced
-        /// (i.e. the hover carries inline colours rather than a fence).
+        /// True when <paramref name="markdown"/> carries inline colours this
+        /// renderer produced.
         /// </summary>
         /// <remarks>
         /// The host uses this to decide whether the block needs
-        /// <c>supportHtml</c> / <c>isTrusted</c>. Keying it on the rendered
-        /// markup rather than on a setting keeps the two in step: the server can
-        /// be switched without the client having to be told separately, and a
-        /// plain fence is never made trusted.
+        /// <c>supportHtml</c>. Keying it on the rendered markup rather than on a
+        /// setting keeps the two in step: the server decides what it sends, and
+        /// plain markdown is never given the HTML flag.
         /// </remarks>
         public static bool ContainsMarkup(string? markdown) =>
             !string.IsNullOrEmpty(markdown)

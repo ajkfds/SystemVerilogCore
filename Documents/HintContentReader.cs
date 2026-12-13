@@ -23,7 +23,7 @@ namespace SystemVerilogCore.Documents
     /// This type only supplies the two things a host cannot do itself without
     /// duplicating parser rules: <b>which word</b> is under the caret (the same
     /// word-character rule the tokenizer uses) and <b>how the hint renders</b>
-    /// (severity glyphs, then the coloured label fence).
+    /// (severity glyphs, then the coloured label).
     /// </para>
     /// </remarks>
     public static class HintContentReader
@@ -95,7 +95,7 @@ namespace SystemVerilogCore.Documents
         /// label (the caller then has nothing to show).
         /// </returns>
         public static string? ToMarkdown(VerilogHintContent? content) =>
-            ToMarkdown(content, null, html: true);
+            ToMarkdown(content, null);
 
         /// <summary>
         /// Renders the hint, using <paramref name="labelBlock"/> in place of the
@@ -103,8 +103,8 @@ namespace SystemVerilogCore.Documents
         /// </summary>
         /// <param name="content">The hint content.</param>
         /// <param name="labelBlock">
-        /// A pre-rendered label block to use instead of
-        /// <see cref="ToLabelMarkdown"/>'s, or null to use the hint's own label.
+        /// A pre-rendered label block to use instead of the hint's own label,
+        /// or null to render the hint's label.
         /// </param>
         /// <remarks>
         /// The hint resolves its element with a <b>small partial parse of one
@@ -116,27 +116,7 @@ namespace SystemVerilogCore.Documents
         /// parse can pass its richer label here and keep the annotation lines,
         /// while the messages still come from the hint.
         /// </remarks>
-        public static string? ToMarkdown(VerilogHintContent? content, string? labelBlock) =>
-            ToMarkdown(content, labelBlock, html: true);
-
-        /// <summary>
-        /// Renders the hint, choosing the label's form.
-        /// </summary>
-        /// <param name="content">The hint content.</param>
-        /// <param name="labelBlock">
-        /// A pre-rendered label block, or null to render <c>content.Label</c>.
-        /// </param>
-        /// <param name="html">
-        /// Render the label as inline-coloured HTML instead of a fenced code
-        /// block. The host must mark the markdown trusted for the colours to
-        /// show; see <see cref="VerilogLabelHtml"/>.
-        /// </param>
-        /// <remarks>
-        /// The messages stay plain markdown either way - only the label carries
-        /// palette colours, and only it has two forms.
-        /// </remarks>
-        public static string? ToMarkdown(
-            VerilogHintContent? content, string? labelBlock, bool html)
+        public static string? ToMarkdown(VerilogHintContent? content, string? labelBlock)
         {
             if (content == null) return null;
 
@@ -173,12 +153,6 @@ namespace SystemVerilogCore.Documents
             }
             return sb.ToString();
         }
-
-        /// <summary>
-        /// The hint's label as a fenced code block, or null when the position
-        /// has no labelled element.
-        /// </summary>
-
 
         /// <summary>
         /// Severity glyph, matching the Messages pane
