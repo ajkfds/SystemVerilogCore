@@ -44,7 +44,6 @@ namespace SystemVerilogCore.Snippets.AutoConnect
 
         private readonly Verilog.ParsedDocument _parsedDocument;
         private readonly Func<int> _resolveIndex;
-        private readonly Func<int, string> _getIndent;
         private readonly List<AutoConnectPort> _ports = new();
         private readonly UiSelectionFormController _controller;
 
@@ -62,19 +61,21 @@ namespace SystemVerilogCore.Snippets.AutoConnect
         /// negative value when it is gone. Usually the caret position, or the
         /// instantiation's own start offset.
         /// </param>
-        /// <param name="getIndent">
-        /// Returns the indent used to rebuild the instantiation text.
-        /// </param>
+        /// <remarks>
+        /// <b>No indent callback.</b> The rebuild used to take the indent from
+        /// the host, which read it off the caret's line - and the caret sits on
+        /// a port row, one level deeper than the statement, so every apply added
+        /// a level. <see cref="AutoConnectBuilder.Apply"/> now derives it from
+        /// the instantiation's own first line.
+        /// </remarks>
         public AutoConnectFormController(
             Verilog.ParsedDocument parsedDocument,
             int index,
-            Func<int>? resolveIndex = null,
-            Func<int, string>? getIndent = null)
+            Func<int>? resolveIndex = null)
         {
             _parsedDocument = parsedDocument ?? throw new ArgumentNullException(nameof(parsedDocument));
             int start = index;
             _resolveIndex = resolveIndex ?? (() => start);
-            _getIndent = getIndent ?? (_ => string.Empty);
 
             AutoConnectModel model = AutoConnectBuilder.Build(_parsedDocument, start);
             ModuleName = model.ModuleName;
@@ -173,8 +174,7 @@ namespace SystemVerilogCore.Snippets.AutoConnect
             int index,
             IReadOnlyDictionary<string, string?> selections)
         {
-            string indent = _getIndent(index);
-            string? replacement = AutoConnectBuilder.Apply(_parsedDocument, index, selections, indent);
+            string? replacement = AutoConnectBuilder.Apply(_parsedDocument, index, selections);
             if (replacement == null) return null;
 
             if (!AutoConnectBuilder.TryGetInstantiationRange(_parsedDocument, index, out int start, out int end))
@@ -205,12 +205,10 @@ namespace SystemVerilogCore.Snippets.AutoConnect
         /// </summary>
         public static UiSelectionForm Describe(
             Verilog.ParsedDocument parsedDocument,
-            int index,
-            Func<int, string>? getIndent = null)
+            int index)
         {
             if (parsedDocument == null) throw new ArgumentNullException(nameof(parsedDocument));
 
-            Func<int, string> indent = getIndent ?? (_ => string.Empty);
             AutoConnectModel model = AutoConnectBuilder.Build(parsedDocument, index);
 
             List<UiSelectionRow> rows = new();
@@ -237,8 +235,7 @@ namespace SystemVerilogCore.Snippets.AutoConnect
                 StaleMessage = "the instantiation is no longer at the caret; reopen the form",
                 Apply = (at, selections) =>
                 {
-                    string? replacement = AutoConnectBuilder.Apply(
-                        parsedDocument, at, selections, indent(at));
+                    string? replacement = AutoConnectBuilder.Apply(parsedDocument, at, selections);
                     if (replacement == null) return null;
                     if (!AutoConnectBuilder.TryGetInstantiationRange(parsedDocument, at, out int start, out int end))
                     {

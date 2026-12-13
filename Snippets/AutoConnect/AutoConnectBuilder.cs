@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 
 namespace SystemVerilogCore.Snippets.AutoConnect
 {
@@ -271,12 +272,22 @@ namespace SystemVerilogCore.Snippets.AutoConnect
         /// updated in place and <c>CreateString</c> regenerates the text, the
         /// same way the editor's <c>AutoConnectWindow.Complete()</c> does.
         /// </para>
+        ///
+        /// <para>
+        /// <b>The indent is taken from the instantiation, not from the caret.</b>
+        /// It used to be passed in by the host, which read the indent of the
+        /// caret's line - and the caret is usually ON a port row (the user opens
+        /// the form from there). That row is already one tab deeper than the
+        /// statement, so each accept fed the deeper indent back in and the
+        /// connections crept rightwards: run auto-connect / accept repeatedly on
+        /// a port line and the indent grows without bound. Deriving it from the
+        /// instantiation's first token makes the operation idempotent.
+        /// </para>
         /// </summary>
         public static string? Apply(
             Verilog.ParsedDocument parsedDocument,
             int index,
-            IReadOnlyDictionary<string, string?> selections,
-            string indent)
+            IReadOnlyDictionary<string, string?> selections)
         {
             if (parsedDocument?.Root == null) return null;
             Verilog.BuildingBlocks.BuildingBlock? enclosing = parsedDocument.GetBuildingBlockAt(index);
@@ -284,7 +295,7 @@ namespace SystemVerilogCore.Snippets.AutoConnect
 
             Verilog.Items.ModuleInstantiation? instantiation =
                 FindInstantiationAt(enclosing, parsedDocument, index);
-            if (instantiation == null) return null;
+            if (instantiation?.BeginIndexReference == null) return null;
 
             foreach (KeyValuePair<string, string?> selection in selections)
             {
@@ -297,7 +308,40 @@ namespace SystemVerilogCore.Snippets.AutoConnect
                     Verilog.Expressions.Expression.CreateTempExpression(selection.Value!);
             }
 
+            string indent = GetInstantiationIndent(parsedDocument, instantiation);
             return instantiation.CreateString(indent);
+        }
+
+        /// <summary>
+        /// The leading whitespace of the line the instantiation <b>starts</b> on.
+        /// </summary>
+        /// <remarks>
+        /// Read from the statement, never from the caret: the caret is normally
+        /// on a port row, which is already indented one level deeper, so using it
+        /// made every re-apply add a level (see <see cref="Apply"/>).
+        /// </remarks>
+        private static string GetInstantiationIndent(
+            Verilog.ParsedDocument parsedDocument,
+            Verilog.Items.ModuleInstantiation instantiation)
+        {
+            Documents.IVerilogTextDocument? document = parsedDocument.VerilogDocument;
+            if (document == null) return string.Empty;
+
+            int start = instantiation.BeginIndexReference!.Indexes[^1];
+            if (start < 0) return string.Empty;
+            if (start > document.Length) start = document.Length;
+
+            int line = document.GetLineAt(start);
+            int lineStart = document.GetLineStartIndex(line);
+
+            StringBuilder sb = new();
+            for (int i = lineStart; i < document.Length; i++)
+            {
+                char ch = document.GetCharAt(i);
+                if (ch != ' ' && ch != '\t') break;
+                sb.Append(ch);
+            }
+            return sb.ToString();
         }
     }
 }
