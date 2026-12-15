@@ -55,6 +55,27 @@ namespace SystemVerilogCore.Ui
         public UiNode? RichLabel { get; init; }
 
         /// <summary>
+        /// Palette slot for the row's VALUE (<see cref="CurrentValue"/> and the
+        /// candidate written after it), or null for the default foreground.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// A connection is a signal reference, so the parser already resolved it
+        /// to a net / register / variable - the same colour the editor paints it
+        /// with. Without this the value would be the one monochrome piece left in
+        /// an otherwise coloured row.
+        /// </para>
+        /// <para>
+        /// <b>Why one tone for both.</b> The candidate is a signal of the
+        /// enclosing module and the value is what the instantiation writes; both
+        /// are references to a signal, so the row uses one slot rather than a
+        /// parallel list of per-candidate colours that could fall out of step
+        /// with <see cref="Candidates"/>.
+        /// </para>
+        /// </remarks>
+        public SystemVerilogCore.Documents.VerilogColorType? ValueTone { get; init; }
+
+        /// <summary>
         /// Direction / type shown in its own column (<c>input</c>,
         /// <c>output</c>, ...), or null for a form without that column.
         /// </summary>
@@ -476,30 +497,27 @@ namespace SystemVerilogCore.Ui
             // text: its rows are destinations, not decisions, so the port shape
             // would read wrong.
             string expressionText;
-            // The parser-coloured form of the label, when the caller supplied
-            // one. It REPLACES the plain text for the expression column, so the
+            // The parser-coloured form of the row, when the caller supplied a
+            // label. It REPLACES the plain text for the expression column, so the
             // row shows `input [7:0] DATA_I` the way the editor's hover does
-            // instead of a monochrome port name.
+            // instead of a monochrome port name - with the value it writes, in the
+            // same colours.
             UiNode? richExpression = null;
             if (_form.RenderRow != null)
             {
                 expressionText = _form.RenderRow(source, row.Result);
+            }
+            else if (source.RichLabel != null)
+            {
+                expressionText = string.Empty;
+                richExpression = BuildRichExpression(source, result, best, state, index);
             }
             else
             {
                 // ONE rule for the trailing decoration, used by both paths, so a
                 // coloured row and a plain row can never say different things.
                 string suffix = BuildRowSuffix(source, result, best);
-                if (source.RichLabel != null)
-                {
-                    expressionText = string.Empty;
-                    richExpression = AppendToLabel(
-                        source.RichLabel, suffix, "expr:" + index, state);
-                }
-                else
-                {
-                    expressionText = "." + source.Label + "(" + result + ")" + suffix;
-                }
+                expressionText = "." + source.Label + "(" + result + ")" + suffix;
             }
 
             UiStack line = new()
@@ -613,62 +631,113 @@ namespace SystemVerilogCore.Ui
         }
 
         /// <summary>
-        /// <paramref name="richLabel"/> followed by <paramref name="suffix"/> as a
-        /// muted run, with <paramref name="id"/> and <paramref name="state"/> on
-        /// the node the row addresses.
+        /// The whole expression column as coloured runs:
+        /// <c>&lt;label&gt;( &lt;value&gt; ) → &lt;candidate&gt;</c>.
         /// </summary>
         /// <remarks>
         /// <para>
-        /// The decoration is NOT given a tone: it is the form's own voice
-        /// (<c>→ clk</c>), not something the parser knows about, so it must not
-        /// pretend to be a declaration.
+        /// <b>The value is never dropped.</b> The coloured form replaces the
+        /// PLAIN TEXT of the row, not the row's information, so it has to carry
+        /// what the plain form carried: which port, what is written now, and what
+        /// accepting would change it to. Rendering only the label would silently
+        /// lose the connection the user is deciding about.
+        /// </para>
+        /// <para>
+        /// <b>Which run gets which colour.</b> The label keeps the parser's own
+        /// tones (it IS the declaration). The value and the candidate get
+        /// <see cref="UiSelectionRow.ValueTone"/>, because both are references to
+        /// a signal. The punctuation and the decoration stay muted: they are the
+        /// form's own voice, not something the parser resolved.
         /// </para>
         /// <para>
         /// The id and the state go on the OUTERMOST node, because that is what
-        /// the renderer fires an event for and what it colours by state. A single
-        /// run is rebuilt rather than mutated: <see cref="UiNode.Id"/> is
-        /// init-only, and the caller's label node is reused on every rebuild.
+        /// the renderer fires an event for and what it colours by state. Nothing
+        /// here mutates the caller's label node: it is reused on every rebuild.
         /// </para>
         /// </remarks>
-        private static UiNode AppendToLabel(
-            UiNode richLabel, string suffix, string id, UiState state)
+        private static UiNode BuildRichExpression(
+            UiSelectionRow source, string result, string best, UiState state, int index)
         {
-            // A single coloured run and nothing to append: return it as itself,
-            // re-stamped. Avoids a one-child stack for the common case.
-            if (suffix.Length == 0 && richLabel is UiText single)
-            {
-                return new UiText
-                {
-                    Id = id,
-                    Text = single.Text,
-                    Kind = single.Kind,
-                    NoWrap = single.NoWrap,
-                    Tone = single.Tone,
-                    Style = single.Style,
-                    State = state,
-                };
-            }
-
             UiStack row = new()
             {
-                Id = id,
+                Id = "expr:" + index,
                 Horizontal = true,
                 Gap = 0,
                 State = state,
             };
-            row.Children.Add(richLabel);
+
+            row.Children.Add(source.RichLabel!);
+
+            // `.port( value )` - the same shape the plain row draws, so the two
+            // read identically apart from the colours.
+            row.Children.Add(MutedText("("));
+            if (result.Length > 0)
+            {
+                row.Children.Add(TonedText(result, source.ValueTone));
+            }
+            row.Children.Add(MutedText(")"));
+
+            string suffix = BuildRowSuffix(source, result, best);
             if (suffix.Length > 0)
             {
-                row.Children.Add(new UiText
-                {
-                    Text = suffix,
-                    Kind = UiTextKind.Muted,
-                    Style = UiStyle.Muted,
-                    NoWrap = true,
-                });
+                // The suffix is " -> best (+N)" / " (kept as written)". Only the
+                // candidate NAME is a signal, so it is split out and coloured;
+                // the arrow and the count stay muted.
+                AppendSuffix(row, suffix, source.ValueTone);
             }
             return row;
         }
+
+        /// <summary>
+        /// Appends <paramref name="suffix"/> as runs, colouring the candidate
+        /// name and leaving the decoration muted.
+        /// </summary>
+        /// <remarks>
+        /// The suffix is built in ONE place (<see cref="BuildRowSuffix"/>) and has
+        /// exactly two shapes, so it is split rather than re-derived: everything
+        /// up to the arrow is punctuation, the token after it is the candidate,
+        /// and a trailing <c>+N</c> is a count.
+        /// </remarks>
+        private static void AppendSuffix(
+            UiStack row, string suffix, SystemVerilogCore.Documents.VerilogColorType? valueTone)
+        {
+            const string Arrow = " \u2192 ";
+
+            int arrow = suffix.IndexOf(Arrow, StringComparison.Ordinal);
+            if (arrow < 0)
+            {
+                // " (kept as written)": no signal name in it at all.
+                row.Children.Add(MutedText(suffix));
+                return;
+            }
+
+            row.Children.Add(MutedText(suffix.Substring(0, arrow + Arrow.Length)));
+
+            string rest = suffix.Substring(arrow + Arrow.Length);
+            int count = rest.IndexOf(" +", StringComparison.Ordinal);
+            string candidate = count < 0 ? rest : rest.Substring(0, count);
+
+            row.Children.Add(TonedText(candidate, valueTone));
+
+            if (count >= 0) row.Children.Add(MutedText(rest.Substring(count)));
+        }
+
+        private static UiText MutedText(string text) => new()
+        {
+            Text = text,
+            Kind = UiTextKind.Muted,
+            Style = UiStyle.Muted,
+            NoWrap = true,
+        };
+
+        private static UiText TonedText(
+            string text, SystemVerilogCore.Documents.VerilogColorType? tone) => new()
+        {
+            Text = text,
+            Kind = UiTextKind.Monospace,
+            Tone = tone,
+            NoWrap = true,
+        };
 
         /// <summary>
         /// The glyph for a row state. Purely presentational, but kept next to the

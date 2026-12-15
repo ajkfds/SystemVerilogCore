@@ -69,6 +69,17 @@ namespace SystemVerilogCore.Snippets.AutoConnect
         public IReadOnlyList<string> Candidates { get; init; } = Array.Empty<string>();
 
         /// <summary>
+        /// Palette slot for the connection and the candidate, or null for the
+        /// default foreground.
+        /// </summary>
+        /// <remarks>
+        /// Both are references to a signal, so the parser's resolved colour (net /
+        /// register / variable) is what the editor paints them with - the same
+        /// reason the port's own label is coloured.
+        /// </remarks>
+        public SystemVerilogCore.Documents.VerilogColorType? ValueTone { get; init; }
+
+        /// <summary>
         /// True when the port already has a connection and no better candidate
         /// exists, i.e. the row needs no user decision.
         /// </summary>

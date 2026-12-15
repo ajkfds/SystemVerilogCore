@@ -151,6 +151,10 @@ namespace SystemVerilogCore.Snippets
                     // VerilogLabelUi's job - the same projection the hover uses.
                     RichLabel = VerilogLabelUi.ToUi(
                         port.GetLabel(), UiTextKind.Monospace, "port:" + port.Name),
+                    // The connection and the candidate are signal references, so
+                    // they carry the colour the parser gave the signal an accept
+                    // would write (net / register / variable).
+                    ValueTone = SignalTone(enclosing, candidates),
                     Direction = DirectionName(port.Direction),
                     Group = port.PortGroupName,
                     CurrentValue = current,
@@ -241,5 +245,19 @@ namespace SystemVerilogCore.Snippets
             Port.DirectionEnum.Ref => "ref",
             _ => "",
         };
+
+        /// <summary>
+        /// The palette slot of the signal the first candidate names, or null.
+        /// </summary>
+        /// <remarks>
+        /// The candidates are elements of the ENCLOSING module, so the parser
+        /// already knows whether each is a net / register / variable - the colour
+        /// the editor paints a reference with. The rule is shared with
+        /// auto-connect (<see cref="AutoConnect.AutoConnectBuilder.ToneOfSignal"/>)
+        /// so the two forms cannot colour the same signal differently.
+        /// </remarks>
+        private static SystemVerilogCore.Documents.VerilogColorType? SignalTone(
+            BuildingBlock? enclosing, IReadOnlyList<string> candidates) =>
+            AutoConnect.AutoConnectBuilder.ToneOfSignal(enclosing, candidates);
     }
 }

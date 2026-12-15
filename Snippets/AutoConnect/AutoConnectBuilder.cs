@@ -107,6 +107,12 @@ namespace SystemVerilogCore.Snippets.AutoConnect
                     // that would drop the select. The host keeps the written
                     // text for these rows.
                     KeepsExistingConnection = IsExpressionConnection(current, candidates),
+                    // The connection and the candidate are signal references, so
+                    // they carry the colour the parser gave the candidate signal
+                    // (net / register / variable). Resolved from the enclosing
+                    // module's elements; null when nothing matches (then the row
+                    // keeps the default foreground).
+                    ValueTone = ToneOfSignal(enclosing, candidates),
                 });
             }
 
@@ -188,6 +194,45 @@ namespace SystemVerilogCore.Snippets.AutoConnect
 
             // de-duplicate while keeping the best-match order
             return candidates.Distinct(StringComparer.Ordinal).ToList();
+        }
+
+        /// <summary>
+        /// The palette slot of the signal named by the first candidate, or null
+        /// when it cannot be resolved.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The candidates are names taken from the enclosing module's elements,
+        /// so the parser already knows whether each one is a net, a register or a
+        /// variable. That is what the editor paints a reference with, and the
+        /// form shows the same colour - the tone is never derived from the TEXT
+        /// (a name alone cannot tell a net from a register).
+        /// </para>
+        /// <para>
+        /// The first candidate is the one an accept writes, so its slot is the
+        /// row's value tone. One tone per row keeps the model flat: the value and
+        /// the candidate are both references to that one signal.
+        /// </para>
+        /// </remarks>
+        internal static SystemVerilogCore.Documents.VerilogColorType? ToneOfSignal(
+            Verilog.BuildingBlocks.BuildingBlock? enclosing, IReadOnlyList<string> candidates)
+        {
+            if (enclosing == null || candidates.Count == 0) return null;
+
+            string name = candidates[0];
+            foreach (Verilog.INamedElement element in enclosing.NamedElements)
+            {
+                if (!string.Equals(element.Name, name, StringComparison.Ordinal)) continue;
+
+                // The parser's own slot. `Normal` means "no particular colour",
+                // so it is reported as null and the host keeps its foreground.
+                SystemVerilogCore.Documents.VerilogColorType tone =
+                    (SystemVerilogCore.Documents.VerilogColorType)(byte)element.ColorType;
+                return tone == SystemVerilogCore.Documents.VerilogColorType.Normal
+                    ? null
+                    : tone;
+            }
+            return null;
         }
 
         /// <summary>
