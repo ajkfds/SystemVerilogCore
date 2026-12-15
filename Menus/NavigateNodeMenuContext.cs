@@ -66,6 +66,14 @@ namespace SystemVerilogCore.Menus
         /// is a host operation: this contract only carries the callback, and the
         /// row reports itself as unavailable when no host supplied one.
         /// </para>
+        /// <para>
+        /// <b>It is the expensive callback.</b> Collecting the list means walking
+        /// every instantiation of the design, which needs the bodies of every
+        /// module below the top - so a host parses the hierarchy to the leaves
+        /// before answering, and the invocation takes as long as that parse. It is
+        /// therefore called only when the user invokes the row, never while
+        /// BUILDING the menu (see <see cref="NavigateNodeMenuBuilder.Build"/>).
+        /// </para>
         /// </summary>
         public Func<NavigateNodeMenuContext, string?>? SimulationSetupText { get; init; }
 
