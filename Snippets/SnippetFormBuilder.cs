@@ -145,6 +145,12 @@ namespace SystemVerilogCore.Snippets
                 {
                     Key = port.Name,
                     Label = port.Name,
+                    // The parser's own coloured declaration (`input [7:0] DATA_I`),
+                    // so the form shows the port the way the editor's hover does
+                    // instead of a monochrome name. The split into runs is
+                    // VerilogLabelUi's job - the same projection the hover uses.
+                    RichLabel = VerilogLabelUi.ToUi(
+                        port.GetLabel(), UiTextKind.Monospace, "port:" + port.Name),
                     Direction = DirectionName(port.Direction),
                     Group = port.PortGroupName,
                     CurrentValue = current,

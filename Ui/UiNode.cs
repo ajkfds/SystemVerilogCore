@@ -184,6 +184,46 @@ namespace SystemVerilogCore.Ui
         public UiTextKind Kind { get; init; }
 
         /// <summary>
+        /// The parser's palette slot for this run, or null for the host's
+        /// default foreground.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>Why the parser's own enum and not a UI one.</b> These values are
+        /// what <see cref="SystemVerilogCore.Documents.VerilogLabelRun.ColorType"/>
+        /// already carries, so a label can be split into <see cref="UiText"/>
+        /// runs with no mapping table that could drift - there is exactly one
+        /// definition of "what colour is a net". A UI-side enum would be a
+        /// second copy of the same list, and the two would disagree the first
+        /// time the palette gained a slot.
+        /// </para>
+        /// <para>
+        /// <b>It is a semantic name, not a colour.</b> <c>Net</c> / <c>Keyword</c>
+        /// / <c>Register</c> say what the parser knows the text to BE; each host
+        /// maps them onto its own palette. That is the same rule
+        /// <see cref="UiStyle"/> follows, so no CSS crosses the wire.
+        /// </para>
+        /// <para>
+        /// <b>Separate from <see cref="Kind"/> on purpose</b>, exactly like
+        /// <see cref="NoWrap"/>: <see cref="Kind"/> is one choice (normal /
+        /// muted / monospace / error / ...) describing the row's ROLE, while the
+        /// tone is the syntax colour of one run inside it. Folding the two
+        /// together would lose the severity colour the moment a message row
+        /// gained a syntax colour - the failure the NoWrap note already records.
+        /// </para>
+        /// </remarks>
+        /// <remarks>
+        /// Serialised as the member NAME in camelCase (<c>net</c>, <c>keyword</c>),
+        /// not as the numeric slot. The renderer looks the colour up in the tone
+        /// table the server sends with the form, and the table is keyed by name;
+        /// a number would also bind the client to the enum's ordering, which the
+        /// palette explicitly forbids changing.
+        /// </remarks>
+        [JsonPropertyName("tone")]
+        [JsonConverter(typeof(CamelCaseEnumConverter<SystemVerilogCore.Documents.VerilogColorType>))]
+        public SystemVerilogCore.Documents.VerilogColorType? Tone { get; init; }
+
+        /// <summary>
         /// True when this text is one line that must not be wrapped: the host
         /// keeps it on a single line and scrolls the view sideways instead.
         /// </summary>

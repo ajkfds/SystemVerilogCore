@@ -33,6 +33,19 @@ namespace SystemVerilogCore.Snippets.AutoConnect
         /// <summary>Port name as declared on the instantiated module.</summary>
         public string Name { get; init; } = "";
 
+        /// <summary>
+        /// The parser's coloured declaration of the port
+        /// (<c>input [7:0] DATA_I</c>) as a UI node, or null.
+        /// </summary>
+        /// <remarks>
+        /// Built once, here, from <c>Port.GetLabel()</c> - the same label the
+        /// editor's hover renders - so the form shows what the parser resolved
+        /// instead of re-deriving it from the name. The model is UI-free data
+        /// already (it holds <c>UiSelectionRow</c>s one layer up), and
+        /// <c>UiNode</c> is UI-free too, so this does not pull a toolkit in.
+        /// </remarks>
+        public Ui.UiNode? RichLabel { get; init; }
+
         /// <summary><c>input</c> / <c>output</c> / <c>inout</c> / <c>ref</c>.</summary>
         public string Direction { get; init; } = "";
 

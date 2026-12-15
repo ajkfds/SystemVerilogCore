@@ -90,6 +90,9 @@ namespace SystemVerilogCore.Snippets.AutoConnect
                 {
                     Key = port.Name,
                     Label = port.Name,
+                    // The parser's coloured declaration, built once in the model
+                    // (it comes from Port.GetLabel(), the label the hover uses).
+                    RichLabel = port.RichLabel,
                     Direction = port.Direction,
                     Group = port.PortGroup,
                     CurrentValue = port.CurrentConnection,
@@ -218,6 +221,7 @@ namespace SystemVerilogCore.Snippets.AutoConnect
                 {
                     Key = port.Name,
                     Label = port.Name,
+                    RichLabel = port.RichLabel,
                     Direction = port.Direction,
                     Group = port.PortGroup,
                     CurrentValue = port.CurrentConnection,

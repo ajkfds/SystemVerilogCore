@@ -90,6 +90,9 @@ namespace SystemVerilogCore.Snippets.AutoConnect
                 {
                     Name = port.Name,
                     Direction = DirectionName(port.Direction),
+                    RichLabel = SystemVerilogCore.Ui.VerilogLabelUi.ToUi(
+                        port.GetLabel(), SystemVerilogCore.Ui.UiTextKind.Monospace,
+                        "port:" + port.Name),
                     PortGroup = port.PortGroupName,
                     CurrentConnection = current,
                     Candidates = candidates,
