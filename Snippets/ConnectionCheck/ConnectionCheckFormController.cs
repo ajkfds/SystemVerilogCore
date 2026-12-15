@@ -7,22 +7,24 @@ using SystemVerilogCore.Ui;
 namespace SystemVerilogCore.Snippets.ConnectionCheck
 {
     /// <summary>
-    /// The Connection Check result as a <see cref="UiSelectionForm"/>.
-    ///
+    /// The Connection Check result as a <see cref="UiForm"/>: one row per driver,
+    /// then one per receiver.
+    /// </summary>
+    /// <remarks>
     /// <para>
-    /// <b>Same form mechanism as auto-connect.</b> The rows, the keyboard model,
-    /// the selection and the wire shape all come from
-    /// <see cref="UiSelectionFormController"/> - exactly the form auto-connect
-    /// uses. What differs is the <b>meaning</b> of a row: an auto-connect row is a
-    /// port to decide (accept / reject), while a Connection Check row is a place
-    /// in the design to jump to. That difference is expressed with the two hooks
-    /// the generic form already offers, so there is no second interaction model:
+    /// <b>Same framework as auto-connect.</b> The rows, the keyboard model, the
+    /// selection and the wire shape all come from
+    /// <see cref="UiSelectionView"/> - exactly the form auto-connect builds. What
+    /// differs is the <b>meaning</b> of a row: an auto-connect row is a port to
+    /// decide (accept / reject), while a Connection Check row is a place in the
+    /// design to jump to. That difference is expressed with the two hooks the view
+    /// already offers, so there is no second interaction model:
     /// </para>
     ///
     /// <list type="bullet">
-    /// <item><see cref="UiSelectionForm.RenderRow"/> prints "kind + where" instead
+    /// <item><see cref="UiSelectionView.RenderRow"/> prints "kind + where" instead
     /// of <c>.port(value) → candidate</c>;</item>
-    /// <item><see cref="UiSelectionForm.Activate"/> turns a click / Enter into
+    /// <item><see cref="UiSelectionView.Activate"/> turns a click / Enter into
     /// host operations (select the RTL Hierarchy node, select the access in the
     /// editor).</item>
     /// </list>
@@ -34,17 +36,17 @@ namespace SystemVerilogCore.Snippets.ConnectionCheck
     /// the position come from the parse tree); the host only performs them, which
     /// is the same split every other server-described form uses.
     /// </para>
-    /// </summary>
+    /// </remarks>
     public sealed class ConnectionCheckFormController : IUiController
     {
         /// <summary>Node id of the whole-form keyboard sink.</summary>
-        public const string RootNodeId = UiSelectionFormController.RootNodeId;
+        public const string RootNodeId = UiSelectionView.RootNodeId;
 
         private readonly ConnectionCheckModel _model;
-        private readonly UiSelectionFormController _controller;
+        private readonly UiSelectionView _view;
 
         /// <summary>
-        /// Builds the controller for the signal at <paramref name="index"/>.
+        /// Builds the form for the signal at <paramref name="index"/>.
         /// </summary>
         /// <param name="parsedDocument">The file's parse result.</param>
         /// <param name="index">Document offset of the caret.</param>
@@ -60,11 +62,20 @@ namespace SystemVerilogCore.Snippets.ConnectionCheck
         {
         }
 
-        /// <summary>Builds the controller from an already computed trace.</summary>
+        /// <summary>Builds the form from an already computed trace.</summary>
         public ConnectionCheckFormController(ConnectionCheckModel model)
         {
             _model = model ?? throw new ArgumentNullException(nameof(model));
-            _controller = new UiSelectionFormController(ConnectionCheckForm.Describe(_model));
+            _view = new UiSelectionView(new UiSelectionModel(ConnectionCheckForm.BuildRows(_model)))
+            {
+                Title = ConnectionCheckForm.BuildTitle(_model),
+                Subtitle = ConnectionCheckForm.BuildSubtitle(_model),
+                EmptyMessage = model.Message ?? "nothing drives or reads this signal",
+                RenderRow = (row, _) => ConnectionCheckForm.RenderRow(_model, row),
+                // A navigation list: activating a row performs the row's host
+                // operations, and the form draws no accept / reject / apply.
+                Activate = (index, _) => ConnectionCheckForm.Activate(_model, index),
+            };
         }
 
         /// <summary>The trace behind the form.</summary>
@@ -77,10 +88,13 @@ namespace SystemVerilogCore.Snippets.ConnectionCheck
         public string? Message => _model.Message;
 
         /// <summary>Number of rows (drivers first, then receivers).</summary>
-        public int RowCount => _controller.RowCount;
+        public int RowCount => _view.RowCount;
 
         /// <summary>The row the keyboard is on.</summary>
-        public int SelectedIndex => _controller.SelectedIndex;
+        public int SelectedIndex => _view.SelectedIndex;
+
+        /// <summary>The form being shown.</summary>
+        public UiSelectionView View => _view;
 
         /// <summary>
         /// The endpoint behind a row key, for tests and for the host's
@@ -93,22 +107,20 @@ namespace SystemVerilogCore.Snippets.ConnectionCheck
         // ------------------------------------------------------------------
 
         /// <inheritdoc/>
-        public UiNode Build() => _controller.Build();
+        public UiNode Build() => _view.Build();
 
         /// <inheritdoc/>
-        public UiActionResult Handle(UiEvent uiEvent) => _controller.Handle(uiEvent);
+        public UiActionResult Handle(UiEvent uiEvent) => _view.Handle(uiEvent);
     }
 
     /// <summary>
-    /// Describes the Connection Check result as a <see cref="UiSelectionForm"/>
-    /// without wrapping it in a controller.
+    /// The rows and the wording of the Connection Check form, as data.
     /// </summary>
     /// <remarks>
-    /// Kept separate for the same reason as
-    /// <see cref="AutoConnect.AutoConnectForm"/>: the LSP handler that answers
-    /// <c>rtl/ui/open</c> builds the controller, but a host that only wants the
-    /// rows (or a test that inspects them) does not have to construct an
-    /// <see cref="IUiController"/>.
+    /// Kept separate from the controller so a host that only wants the rows (or a
+    /// test that inspects them) does not have to construct an
+    /// <see cref="IUiController"/> - and so the controller and
+    /// <see cref="SnippetFormBuilder"/> describe the same form.
     /// </remarks>
     public static class ConnectionCheckForm
     {
@@ -120,7 +132,35 @@ namespace SystemVerilogCore.Snippets.ConnectionCheck
         {
             if (model == null) throw new ArgumentNullException(nameof(model));
 
-            List<UiSelectionRow> rows = new();
+            return new UiSelectionForm
+            {
+                Title = BuildTitle(model),
+                Subtitle = BuildSubtitle(model),
+                EmptyMessage = model.Message ?? "nothing drives or reads this signal",
+                Rows = BuildRows(model),
+                RenderRow = (row, _) => RenderRow(model, row),
+                Activate = (index, _) => Activate(model, index),
+            };
+        }
+
+        /// <summary>The form's heading: what was traced.</summary>
+        internal static string BuildTitle(ConnectionCheckModel model)
+            => model.SignalName.Length == 0
+                ? "Connection Check"
+                : "Connection Check: " + model.SignalName;
+
+        /// <summary>One line saying how much was found and what a row does.</summary>
+        internal static string BuildSubtitle(ConnectionCheckModel model)
+            => model.Drivers.Count + " driver(s), "
+             + model.Receivers.Count + " receiver(s) - Enter or click to go there.";
+
+        /// <summary>
+        /// One row per endpoint. A row is a destination, not a decision: nothing
+        /// is written, so there is no current value and no candidate to accept.
+        /// </summary>
+        internal static List<UiSelectionRow> BuildRows(ConnectionCheckModel model)
+        {
+            List<UiSelectionRow> rows = new(model.Drivers.Count + model.Receivers.Count);
             foreach (ConnectionCheckEndpoint endpoint in model.Drivers)
             {
                 rows.Add(ToRow(endpoint, rows.Count));
@@ -129,19 +169,7 @@ namespace SystemVerilogCore.Snippets.ConnectionCheck
             {
                 rows.Add(ToRow(endpoint, rows.Count));
             }
-
-            return new UiSelectionForm
-            {
-                Title = model.SignalName.Length == 0
-                    ? "Connection Check"
-                    : "Connection Check: " + model.SignalName,
-                Subtitle = model.Drivers.Count + " driver(s), "
-                         + model.Receivers.Count + " receiver(s) - Enter or click to go there.",
-                EmptyMessage = model.Message ?? "nothing drives or reads this signal",
-                Rows = rows,
-                RenderRow = (row, _) => RenderRow(model, row),
-                Activate = (index, _) => Activate(model, index),
-            };
+            return rows;
         }
 
         /// <summary>
@@ -161,10 +189,6 @@ namespace SystemVerilogCore.Snippets.ConnectionCheck
             return null;
         }
 
-        /// <summary>
-        /// One row per endpoint. A row is a destination, not a decision: nothing
-        /// is written, so there is no current value and no candidate to accept.
-        /// </summary>
         private static UiSelectionRow ToRow(ConnectionCheckEndpoint endpoint, int index) =>
             new()
             {
@@ -183,7 +207,7 @@ namespace SystemVerilogCore.Snippets.ConnectionCheck
         /// user scans for after finding the row that matters.
         /// </para>
         /// </summary>
-        private static string RenderRow(ConnectionCheckModel model, UiSelectionRow row)
+        internal static string RenderRow(ConnectionCheckModel model, UiSelectionRow row)
         {
             ConnectionCheckEndpoint? endpoint = FindEndpoint(model, row.Key);
             if (endpoint == null) return row.Label;
@@ -216,7 +240,7 @@ namespace SystemVerilogCore.Snippets.ConnectionCheck
         /// instances share one source file), and the position identifies the
         /// <b>access</b> inside it (a module can drive a signal from many places).
         /// </remarks>
-        private static IReadOnlyList<HostAction> Activate(ConnectionCheckModel model, int index)
+        internal static IReadOnlyList<HostAction> Activate(ConnectionCheckModel model, int index)
         {
             if (index < 0) return Array.Empty<HostAction>();
 
