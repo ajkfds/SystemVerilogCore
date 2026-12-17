@@ -114,6 +114,71 @@ namespace SystemVerilogCore.Data
         public virtual bool IsDeleted { get; private set; }
 
         /// <summary>
+        /// Set when this item's parse result may be out of date, so a re-parse
+        /// pass should visit it. Cleared once the pass has parsed it.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>Why the item carries it and not only the parse result.</b> A parse
+        /// result describes one file; an ITEM is the thing a hierarchy walk
+        /// visits. An instance whose source file was edited, and the file node
+        /// itself, are two different items - and the walk needs to know which of
+        /// them to revisit without re-parsing the whole design.
+        /// </para>
+        /// <para>
+        /// <b>It starts true</b>: an item nobody has parsed yet is by definition
+        /// out of date.
+        /// </para>
+        /// <para>
+        /// <b>This flag is an optimisation, never a correctness requirement.</b>
+        /// Setting it wrongly only costs a wasted parse; clearing it wrongly
+        /// leaves a stale tree, so the propagation below errs towards setting it.
+        /// The "Parse All Items" menu row ignores it entirely and re-parses
+        /// everything, which is the escape hatch when the propagation missed
+        /// something.
+        /// </para>
+        /// </remarks>
+        public bool ReparseRequested { get; private set; } = true;
+
+        /// <summary>Marks this item as needing a re-parse (see <see cref="ReparseRequested"/>).</summary>
+        public void RequestReparse() => ReparseRequested = true;
+
+        /// <summary>Clears <see cref="ReparseRequested"/> after this item was parsed.</summary>
+        public void ClearReparseRequest() => ReparseRequested = false;
+
+        /// <summary>
+        /// The file this item is parsed from, or null when it is not a file.
+        /// </summary>
+        /// <remarks>
+        /// <b>Held weakly and pointing UP the tree</b>, the opposite direction from
+        /// <see cref="Parent"/>. A file is the thing whose text an edit changes, so
+        /// it is where a re-parse request is born; the items below it are what a
+        /// walk visits. Without this link the only way to propagate an edit to
+        /// them is to walk the whole tree looking for the file, which is the cost
+        /// the flag exists to avoid.
+        ///
+        /// It must be weak for the same reason <see cref="Parent"/> is: an item
+        /// must not keep a file alive after the file has been closed and dropped.
+        /// </remarks>
+        private WeakReference<VerilogItem>? sourceItem;
+
+        /// <summary>
+        /// The file item this item is parsed from (this item itself for a file
+        /// node), or null when it cannot be reached.
+        /// </summary>
+        public VerilogItem? SourceItem
+        {
+            get
+            {
+                if (this is VerilogItemFile) return this;
+                if (sourceItem == null) return null;
+                sourceItem.TryGetTarget(out VerilogItem? target);
+                return target;
+            }
+            set => sourceItem = value == null ? null : new WeakReference<VerilogItem>(value);
+        }
+
+        /// <summary>
         /// Raised when this item (or its children) changed in a way the host may
         /// want to show: a child was added or removed, a parse result landed.
         ///

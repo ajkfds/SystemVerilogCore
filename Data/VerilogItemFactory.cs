@@ -234,6 +234,12 @@ namespace SystemVerilogCore.Data
             if (parent is VerilogItem parentItem)
             {
                 node.Parent = parentItem;
+                // Point the node UP to the file it is parsed from, so an edit to
+                // that file can reach this node and mark it for re-parse (see
+                // VerilogItem.SourceItem). Inherited from the parent when the
+                // parent is itself an instance: the file of a nested instance is
+                // still the file the chain started in.
+                node.SourceItem = parentItem.SourceItem ?? parentItem;
                 parentItem.Items.AddOrUpdate(node.Name, node);
             }
             return node;

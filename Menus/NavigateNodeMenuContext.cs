@@ -78,6 +78,25 @@ namespace SystemVerilogCore.Menus
         public Func<NavigateNodeMenuContext, string?>? SimulationSetupText { get; init; }
 
         /// <summary>
+        /// Re-parses the whole hierarchy and returns a short report, or null when
+        /// this host cannot.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The "Parse All Items" row. Only the host can drive the parser, so the
+        /// work is a host operation and this contract carries the callback - the
+        /// same shape as <see cref="SimulationSetupText"/>.
+        /// </para>
+        /// <para>
+        /// <b>It ignores the re-parse request flags on purpose.</b> The flags
+        /// (<c>VerilogItem.ReparseRequested</c>) let a pass skip items an edit did
+        /// not touch, but their propagation can miss. This row is what the user
+        /// reaches for when the tree looks stale, so it must not depend on them.
+        /// </para>
+        /// </remarks>
+        public Func<NavigateNodeMenuContext, string?>? ParseAllItemsText { get; init; }
+
+        /// <summary>
         /// Maps the VS Code node kind string ("folder" / "file" / "instance")
         /// onto the catalog flags. Unknown kinds yield
         /// <see cref="HierarchyMenuCatalog.AppliesTo.None"/>, which makes the

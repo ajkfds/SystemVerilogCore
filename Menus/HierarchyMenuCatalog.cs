@@ -55,6 +55,12 @@ namespace SystemVerilogCore.Menus
             /// <summary>Files / modules the simulation would compile.</summary>
             public const string SimulationSetup = "simulationSetup";
 
+            /// <summary>
+            /// Re-parse the whole hierarchy, ignoring the per-item re-parse
+            /// request flags (see <see cref="ActionKind.ParseAllItems"/>).
+            /// </summary>
+            public const string ParseAllItems = "parseAllItems";
+
             /// <summary>Reveal the node's file in the OS file manager.</summary>
             public const string OpenInExplorer = "openInExplorer";
 
@@ -149,6 +155,19 @@ namespace SystemVerilogCore.Menus
 
             /// <summary>Create a Verilog / SystemVerilog skeleton (see <see cref="Entry.Argument"/>).</summary>
             CreateSourceFile,
+
+            /// <summary>
+            /// Re-parse every item in the hierarchy, ignoring the per-item
+            /// re-parse request flags.
+            /// </summary>
+            /// <remarks>
+            /// <c>VerilogItem.ReparseRequested</c> lets a pass skip items an edit
+            /// did not touch. Its propagation can miss - an edit that changes what
+            /// a file EXPORTS, a project parsed after the request, a node created
+            /// afterwards - so this row is the escape hatch: it re-parses
+            /// everything and asks for no trust in the flags.
+            /// </remarks>
+            ParseAllItems,
 
             /// <summary>
             /// The entry needs a handler only the desktop editor can run. The
@@ -384,6 +403,21 @@ namespace SystemVerilogCore.Menus
                         Action = ActionKind.ShowText,
                     },
                 },
+            },
+            new Entry
+            {
+                Id = MenuId.ParseAllItems,
+                Label = "\u21BB Parse All Items",
+                Detail = "re-parse every item in the hierarchy, ignoring the re-parse request flags",
+                // Every node kind, and NOT under Simulation: the row is about the
+                // WHOLE hierarchy, so the node it was invoked on only decides
+                // where the walk starts. Nesting it under Simulation would hide
+                // it from folders / projects, which the Simulation submenu does
+                // not appear for.
+                Targets = AppliesTo.All,
+                Group = 15,
+                Action = ActionKind.ParseAllItems,
+                VsCodeIcon = "$(refresh)",
             },
             new Entry
             {

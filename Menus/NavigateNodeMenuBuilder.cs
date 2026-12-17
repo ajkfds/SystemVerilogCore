@@ -380,6 +380,13 @@ namespace SystemVerilogCore.Menus
                     }
                     return null;
 
+                case HierarchyMenuCatalog.ActionKind.ParseAllItems:
+                    // The whole hierarchy is re-parsed, so nothing about THIS node
+                    // has to be resolvable - only the host's ability to parse.
+                    return context.ParseAllItemsText == null
+                        ? "this host cannot re-parse the hierarchy"
+                        : null;
+
                 case HierarchyMenuCatalog.ActionKind.CopyInstancePath:
                     return string.IsNullOrEmpty(context.InstancePath)
                         ? "this node has no instance path"
@@ -503,6 +510,17 @@ namespace SystemVerilogCore.Menus
                     if (result.Text.Length == 0)
                     {
                         result.Message = "the simulation setup could not be collected";
+                    }
+                    break;
+
+                case HierarchyMenuCatalog.ActionKind.ParseAllItems:
+                    // The HOST re-parses (only it can drive the parser), so this
+                    // row is a hook like SimulationSetupText: the builder decides
+                    // that the row applies, the host does the work.
+                    result.Text = context.ParseAllItemsText?.Invoke(context) ?? string.Empty;
+                    if (result.Text.Length == 0)
+                    {
+                        result.Message = "this host cannot re-parse the hierarchy";
                     }
                     break;
 
