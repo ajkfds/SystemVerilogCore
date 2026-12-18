@@ -260,8 +260,11 @@ namespace SystemVerilogCore.Ui
                         DispatchKey(uiEvent);
                         break;
 
-                    case "click":
                     case "input":
+                        DispatchInput(uiEvent);
+                        break;
+
+                    case "click":
                     case "context":
                         DispatchClick(uiEvent);
                         break;
@@ -286,6 +289,42 @@ namespace SystemVerilogCore.Ui
             // keyboard follow-up acts on the row the user just used.
             if (item.Focusable) Focused = item;
 
+            item.Clicked?.Invoke(uiEvent);
+        }
+
+        /// <summary>
+        /// Routes a value change to the field that owns it.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>Typing is not clicking.</b> A field reports every edit as
+        /// <c>kind: "input"</c>; sending it through <see cref="DispatchClick"/>
+        /// would run the item's <see cref="UiItem.Clicked"/> handler, which means
+        /// "the user activated this row". Keeping the two apart is what lets a
+        /// form re-validate on each keystroke without every row having to inspect
+        /// <see cref="UiEvent.Kind"/>.
+        /// </para>
+        /// <para>
+        /// A field that is not focusable still accepts input (the host put the
+        /// caret in it), so the focus is set when it can be.
+        /// </para>
+        /// </remarks>
+        private void DispatchInput(UiEvent uiEvent)
+        {
+            UiItem? item = Find(uiEvent.NodeId);
+            if (item == null) return;
+
+            if (item.Focusable) Focused = item;
+
+            if (item is UiInputItem input)
+            {
+                input.ApplyInput(uiEvent);
+                return;
+            }
+
+            // An "input" aimed at something that is not a field: treat it as the
+            // free-form payload the older rows used it for (the message view's
+            // scope switch), so nothing that already worked stops working.
             item.Clicked?.Invoke(uiEvent);
         }
 

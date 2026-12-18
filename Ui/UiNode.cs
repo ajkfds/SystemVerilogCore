@@ -106,10 +106,19 @@ namespace SystemVerilogCore.Ui
     /// </para>
     ///
     /// <para>
-    /// The vocabulary is deliberately tiny (stack / text / button / divider).
-    /// Every widget added here must be implemented by every host, so a new type
-    /// is a two-sided change; anything that cannot be expressed with these four
-    /// does not belong in a server-described form.
+    /// The vocabulary is deliberately tiny (stack / text / button / divider /
+    /// input). Every widget added here must be implemented by every host, so a
+    /// new type is a two-sided change; anything that cannot be expressed with
+    /// these does not belong in a server-described form.
+    /// </para>
+    /// <para>
+    /// <b><see cref="UiInput"/> was added when the server stopped being the only
+    /// author of a form.</b> The original four are display-only, so a host could
+    /// render a form but the user could not fill anything in - fine while every
+    /// row was decided by the parser, not fine once a host contributes a form of
+    /// its own (a settings dialog). It is one type with a
+    /// <see cref="UiInput.MultiLine"/> flag rather than a text box plus a text
+    /// area, because the difference is the box's height and nothing else.
     /// </para>
     /// </summary>
     [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
@@ -117,6 +126,7 @@ namespace SystemVerilogCore.Ui
     [JsonDerivedType(typeof(UiText), "text")]
     [JsonDerivedType(typeof(UiButton), "button")]
     [JsonDerivedType(typeof(UiDivider), "divider")]
+    [JsonDerivedType(typeof(UiInput), "input")]
     public abstract class UiNode
     {
         /// <summary>
@@ -263,5 +273,74 @@ namespace SystemVerilogCore.Ui
     /// <summary>A horizontal rule.</summary>
     public sealed class UiDivider : UiNode
     {
+    }
+
+    /// <summary>
+    /// A text field: a label, a current value, and whether the user may edit it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Why this is a new node type and not a button.</b> A form that asks for a
+    /// name, a path or a command line needs somewhere to TYPE. The vocabulary was
+    /// display-only (stack / text / button / divider), so a host could render a
+    /// form but the user could not fill it in - every setting had to arrive
+    /// already decided. Adding the field is a two-sided change, which is why it is
+    /// one type with the properties below rather than several widgets.
+    /// </para>
+    /// <para>
+    /// <b>One type covers both single-line and multi-line.</b> The alternative -
+    /// <c>UiInput</c> plus <c>UiTextArea</c> - would make every host implement the
+    /// same four behaviours (focus, edit, change, commit) twice. What actually
+    /// differs is how tall the box is, which is <see cref="MultiLine"/>; a host
+    /// maps it onto a different element and nothing else changes.
+    /// </para>
+    /// <para>
+    /// <b>Read-only is not the same as disabled.</b> A value the user cannot
+    /// change but must be able to SELECT and COPY (a resolved path, a computed
+    /// command line) is <see cref="IsReadOnly"/>. <see cref="Enabled"/> false means
+    /// the field does not apply at all right now, and hosts grey it out.
+    /// </para>
+    /// <para>
+    /// <b>Reporting is by <see cref="UiEvent"/>.</b> The client sends
+    /// <c>kind: "input"</c> with <see cref="UiEvent.NodeId"/> set to this node and
+    /// <see cref="UiEvent.Value"/> set to the new text, so no new event type is
+    /// needed - the vocabulary grew by one node, not by one interaction.
+    /// </para>
+    /// </remarks>
+    public sealed class UiInput : UiNode
+    {
+        /// <summary>The field's caption, drawn to the left of (or above) the box.</summary>
+        [JsonPropertyName("label")]
+        public string Label { get; init; } = "";
+
+        /// <summary>The current text.</summary>
+        [JsonPropertyName("value")]
+        public string Value { get; init; } = "";
+
+        /// <summary>
+        /// Render a multi-line box (a script, a command with arguments) instead of
+        /// a single-line field.
+        /// </summary>
+        /// <remarks>
+        /// This is the ONLY difference between the two shapes. See the type
+        /// remarks for why it is a flag rather than a second node type.
+        /// </remarks>
+        [JsonPropertyName("multiLine")]
+        public bool MultiLine { get; init; }
+
+        /// <summary>
+        /// True when the user may not change the value, but may still select and
+        /// copy it.
+        /// </summary>
+        [JsonPropertyName("readOnly")]
+        public bool IsReadOnly { get; init; }
+
+        /// <summary>False renders the field greyed out and inert.</summary>
+        [JsonPropertyName("enabled")]
+        public bool Enabled { get; init; } = true;
+
+        /// <summary>Placeholder shown while <see cref="Value"/> is empty.</summary>
+        [JsonPropertyName("placeholder")]
+        public string? Placeholder { get; init; }
     }
 }

@@ -247,4 +247,103 @@ namespace SystemVerilogCore.Ui
             Tooltip = Tooltip,
         };
     }
+
+    /// <summary>
+    /// A text field: a label, a value, and whether the user may edit it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>This is where the editing model lives.</b> <see cref="UiInput"/> is the
+    /// wire shape (immutable, one snapshot); this is the thing a form holds and
+    /// changes. A form reads <see cref="Value"/> when it applies, and the host
+    /// reports typing through <see cref="Changed"/>.
+    /// </para>
+    /// <para>
+    /// <b>The value is authoritative here, not in the client.</b> Every keystroke
+    /// the client forwards updates <see cref="Value"/> before
+    /// <see cref="Changed"/> runs, so a handler sees the new text and the form
+    /// re-renders from it. That is the same rule the rest of the form follows:
+    /// the server owns the state, the host draws it.
+    /// </para>
+    /// <para>
+    /// <b>Why <see cref="Changed"/> is separate from
+    /// <see cref="UiItem.Clicked"/>.</b> Typing is not clicking: a form usually
+    /// wants to re-validate on every change without treating it as "the user
+    /// activated this row". Keeping them apart means a field never has to check
+    /// <c>UiEvent.Kind</c> to know what happened.
+    /// </para>
+    /// </remarks>
+    public sealed class UiInputItem : UiItem
+    {
+        /// <summary>The field's caption.</summary>
+        public string Label { get; set; } = "";
+
+        /// <summary>
+        /// The current text. Settable so a form can reset or normalise it; the
+        /// host's edits arrive here through <see cref="Changed"/>.
+        /// </summary>
+        public string Value { get; set; } = "";
+
+        /// <summary>Render a multi-line box instead of a single-line field.</summary>
+        public bool MultiLine { get; set; }
+
+        /// <summary>
+        /// True when the value cannot be changed but can still be selected and
+        /// copied (a resolved path, a computed command line).
+        /// </summary>
+        /// <remarks>
+        /// Distinct from <see cref="UiItem.Visible"/> and from
+        /// <see cref="Enabled"/>: a read-only field is fully present and readable,
+        /// it just refuses edits. A host that greys it out would hide a value the
+        /// user needs to copy.
+        /// </remarks>
+        public bool IsReadOnly { get; set; }
+
+        /// <summary>False renders the field greyed out and inert.</summary>
+        public bool Enabled { get; set; } = true;
+
+        /// <summary>Placeholder shown while <see cref="Value"/> is empty.</summary>
+        public string? Placeholder { get; set; }
+
+        /// <summary>
+        /// Raised after <see cref="Value"/> was replaced by what the user typed.
+        /// </summary>
+        /// <remarks>
+        /// The <see cref="UiEvent"/> is passed through so a handler can read the
+        /// raw payload if it needs to (and so the signature matches
+        /// <see cref="UiItem.Clicked"/>), but <see cref="Value"/> is already the
+        /// new text - re-reading <c>uiEvent.Value</c> is optional, not required.
+        /// </remarks>
+        public Action<UiEvent>? Changed { get; set; }
+
+        /// <summary>
+        /// Replaces <see cref="Value"/> with what the event carried and notifies
+        /// <see cref="Changed"/>.
+        /// </summary>
+        /// <remarks>
+        /// A read-only or disabled field ignores the change: the host should not
+        /// have sent it, and accepting it would let a client edit a value the
+        /// server declared immutable.
+        /// </remarks>
+        internal void ApplyInput(UiEvent uiEvent)
+        {
+            if (IsReadOnly || !Enabled) return;
+            Value = uiEvent.Value ?? string.Empty;
+            Changed?.Invoke(uiEvent);
+        }
+
+        internal override UiNode? Render(string id) => new UiInput
+        {
+            Id = id,
+            Label = Label,
+            Value = Value,
+            MultiLine = MultiLine,
+            IsReadOnly = IsReadOnly,
+            Enabled = Enabled,
+            Placeholder = Placeholder,
+            Style = Style,
+            State = State,
+            Tooltip = Tooltip,
+        };
+    }
 }
