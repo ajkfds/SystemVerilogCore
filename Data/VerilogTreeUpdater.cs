@@ -66,7 +66,8 @@ namespace SystemVerilogCore.Data
         public static IReadOnlyList<IVerilogTreeNode> Update(
             VerilogItem item,
             IVerilogTreeNodeFactory factory,
-            string? buildingBlockName = null)
+            string? buildingBlockName = null,
+            bool parseIfNeeded = true)
         {
             if (item == null || factory == null) return Array.Empty<IVerilogTreeNode>();
 
@@ -75,7 +76,13 @@ namespace SystemVerilogCore.Data
             // because only the host can run the parse; asking the item here keeps
             // the knowledge out of the tree walker, so a host needs no second
             // tree to hold it.
-            item.ParseIfNeeded?.Invoke(item);
+            //
+            // <b>parseIfNeeded: false</b> lists the children from whatever parse
+            // result the item ALREADY has, without starting one. A host that must
+            // answer immediately (the hierarchy expand) uses that to draw the
+            // level now and let the parse land afterwards - the alternative is a
+            // tree that shows nothing until a long parse finishes.
+            if (parseIfNeeded) item.ParseIfNeeded?.Invoke(item);
 
             IReadOnlyList<IVerilogTreeNode> nodes = VerilogTreeBuilder.BuildChildren(
                 AsTreeNode(item), factory, buildingBlockName);
