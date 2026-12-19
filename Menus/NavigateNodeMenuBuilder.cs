@@ -408,6 +408,17 @@ namespace SystemVerilogCore.Menus
                     if (context.Kind == HierarchyMenuCatalog.AppliesTo.Project) return "the project root cannot be deleted";
                     return null;
 
+                case HierarchyMenuCatalog.ActionKind.RemoveFromWorkspace:
+                    // Only a workspace root can be taken out of the window, and
+                    // the host needs its path to name the folder to remove.
+                    if (context.Kind != HierarchyMenuCatalog.AppliesTo.Project)
+                    {
+                        return "only a project node is a workspace folder";
+                    }
+                    return string.IsNullOrEmpty(context.FsPath)
+                        ? "this node has no folder path"
+                        : null;
+
                 case HierarchyMenuCatalog.ActionKind.ShowProperty:
                     // Every node kind has properties: the editor's form reads the
                     // node's Item (so it works for a project or folder, which has
@@ -581,6 +592,23 @@ namespace SystemVerilogCore.Menus
                         Kind = "delete",
                         Path = context.FsPath,
                         Recursive = context.Kind == HierarchyMenuCatalog.AppliesTo.Folder,
+                    };
+                    break;
+
+                case HierarchyMenuCatalog.ActionKind.RemoveFromWorkspace:
+                    if (string.IsNullOrEmpty(context.FsPath))
+                    {
+                        result.Message = "the node has no folder path";
+                        break;
+                    }
+                    // The HOST owns the folder list (only it knows what it
+                    // opened), so the server answers with an operation instead of
+                    // doing anything. `removeWorkspaceFolder` is deliberately a
+                    // different kind from `delete`: nothing on disk is touched.
+                    result.Operation = new ClientOperation
+                    {
+                        Kind = "removeWorkspaceFolder",
+                        Path = context.FsPath,
                     };
                     break;
 

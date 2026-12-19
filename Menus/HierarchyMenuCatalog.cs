@@ -98,6 +98,12 @@ namespace SystemVerilogCore.Menus
             public const string AddSystemVerilogModule = "addSystemVerilogModule";
             public const string AddSystemVerilogInterface = "addSystemVerilogInterface";
             public const string DeleteNode = "deleteNode";
+
+            /// <summary>
+            /// Take a workspace folder out of the window (see
+            /// <see cref="ActionKind.RemoveFromWorkspace"/>).
+            /// </summary>
+            public const string RemoveFromWorkspace = "removeFromWorkspace";
         }
 
         /// <summary>
@@ -152,6 +158,27 @@ namespace SystemVerilogCore.Menus
 
             /// <summary>Delete the node's file / directory.</summary>
             DeleteNode,
+
+            /// <summary>
+            /// Take a workspace folder out of the window (the RTL Hierarchy's
+            /// project node).
+            /// </summary>
+            /// <remarks>
+            /// <para>
+            /// <b>It removes the FOLDER FROM THE WORKSPACE, not from disk.</b> The
+            /// tree's top level is the set of projects, and a user who opened one
+            /// by mistake had no way to take it out short of editing the
+            /// workspace file by hand. Nothing is deleted - the host closes the
+            /// folder, which is what the VS Code API does
+            /// (<c>workspace.updateWorkspaceFolders</c>).
+            /// </para>
+            /// <para>
+            /// The server cannot do it: only the host knows the folder list it
+            /// opened. So this row answers with a <see cref="ClientOperation"/>
+            /// the host performs, exactly like the create / delete rows.
+            /// </para>
+            /// </remarks>
+            RemoveFromWorkspace,
 
             /// <summary>Create a Verilog / SystemVerilog skeleton (see <see cref="Entry.Argument"/>).</summary>
             CreateSourceFile,
@@ -390,7 +417,11 @@ namespace SystemVerilogCore.Menus
                 Label = "Simulation",
                 Detail = "simulation related actions",
                 Targets = AppliesTo.File | AppliesTo.Instance,
-                Group = 10,
+                // Group 20: the "do something to the design" block, next to
+                // Parse All Items. VS Code draws a separator between groups, and
+                // every extra group is another rule plus its padding - which is
+                // what made this menu look spread out.
+                Group = 20,
                 Children =
                 {
                     new Entry
@@ -415,7 +446,7 @@ namespace SystemVerilogCore.Menus
                 // it from folders / projects, which the Simulation submenu does
                 // not appear for.
                 Targets = AppliesTo.All,
-                Group = 15,
+                Group = 20,
                 Action = ActionKind.ParseAllItems,
                 VsCodeIcon = "$(refresh)",
             },
@@ -424,6 +455,7 @@ namespace SystemVerilogCore.Menus
                 Id = MenuId.OpenInExplorer,
                 Label = "🔍 Open in Explorer",
                 Detail = "reveal the node's file in the OS file manager",
+                // Group 40: "look at / copy" together in one block.
                 Group = 40,
                 Action = ActionKind.RevealInOS,
                 IconPath = "CodeEditor2/Assets/Icons/search.svg",
@@ -435,7 +467,9 @@ namespace SystemVerilogCore.Menus
                 Id = MenuId.CopyPath,
                 Label = "Copy Path",
                 Detail = "copy the workspace-relative path",
-                Group = 50,
+                // Group 40 with Open in Explorer / Property: one "look at or
+                // copy the node" block instead of three one-row groups.
+                Group = 40,
                 Action = ActionKind.CopyPath,
                 IconPath = "CodeEditor2/Assets/Icons/gear.svg",
                 IconColor = 0x64C8C8FF,
@@ -447,7 +481,7 @@ namespace SystemVerilogCore.Menus
                 Label = "▶️ Copy Instance Path",
                 Detail = "copy the instance path (u_mid.u_leaf)",
                 Targets = AppliesTo.Instance,
-                Group = 50,
+                Group = 40,
                 Action = ActionKind.CopyInstancePath,
                 IconPath = "CodeEditor2/Assets/Icons/gear.svg",
                 IconColor = 0x64C8C8FF,
@@ -465,7 +499,10 @@ namespace SystemVerilogCore.Menus
                 // disappear from the other nodes when the catalog replaced the
                 // inline rows.
                 Targets = AppliesTo.All,
-                Group = 60,
+                // Group 40: Property is "look at the node", the same block as
+                // Open in Explorer and the copy rows - it was its own group (60),
+                // which added a separator for a single row.
+                Group = 40,
                 Action = ActionKind.ShowProperty,
                 IconPath = "CodeEditor2/Assets/Icons/gear.svg",
                 IconColor = 0x64C8C8FF,
@@ -560,9 +597,26 @@ namespace SystemVerilogCore.Menus
                 Label = "Delete",
                 Detail = "delete the node's file or directory",
                 Targets = AppliesTo.Folder | AppliesTo.File,
-                Group = 20,
+                // Group 60: the destructive rows last, in one block.
+                Group = 60,
                 Action = ActionKind.DeleteNode,
                 VsCodeIcon = "$(trash)",
+            },
+            new Entry
+            {
+                Id = MenuId.RemoveFromWorkspace,
+                Label = "Remove from Workspace",
+                Detail = "take this folder out of the window (nothing is deleted)",
+                // PROJECT ONLY. A sub-folder or a file belongs to the workspace
+                // through its root; "remove" on those would be ambiguous (delete
+                // it? hide it?), and the Delete row already covers deleting.
+                Targets = AppliesTo.Project,
+                // Same group as Delete (60): both take something away, so they
+                // belong together. A separate group here would add a separator
+                // for one row - which is the "too spread out" complaint.
+                Group = 60,
+                Action = ActionKind.RemoveFromWorkspace,
+                VsCodeIcon = "$(close)",
             },
         };
 
