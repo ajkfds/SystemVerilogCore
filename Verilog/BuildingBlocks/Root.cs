@@ -417,6 +417,11 @@ namespace SystemVerilogCore.Verilog.BuildingBlocks
         private static void skipBlock(WordScanner word, string startWord, string endWord)
         {
             if (word.Text != startWord) return;
+            // The `module` KEYWORD is part of the skipped block, so it is greyed
+            // with it. It used to stay in the normal keyword colour, which made a
+            // greyed-out block still start with a blue `module` - the grey-out
+            // looked broken rather than "this block is not the one being shown".
+            word.Color(VerilogColorType.Inactivated);
             word.MoveNext();
             IndexReference beginReference = word.CreateIndexReference();
 
@@ -429,7 +434,13 @@ namespace SystemVerilogCore.Verilog.BuildingBlocks
                 word.Color(VerilogColorType.Inactivated);
                 word.MoveNext();
             }
-            if (word.Text == endWord) word.MoveNext();
+            if (word.Text == endWord)
+            {
+                // ... and so is `endmodule`: the loop above breaks ON it, so it
+                // was never coloured and stayed blue.
+                word.Color(VerilogColorType.Inactivated);
+                word.MoveNext();
+            }
             if (word.Text == ":")
             {
                 word.MoveNext();
