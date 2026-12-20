@@ -160,6 +160,12 @@ namespace SystemVerilogCore.Parsing
 
             IVerilogTextDocument document = hostDocument ?? CreateDocument(text, file);
 
+            // Recorded here, not by the caller: every instance parse goes through
+            // this one method (a node click, an expand, the background walk, the
+            // Simulation Setup walk), so logging it here covers all of them
+            // without each caller having to remember.
+            System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
+
             VerilogParser parser = new VerilogParser(
                 file, document, moduleName, parameterOverrides, VerilogParseMode.BackgroundParse);
 
@@ -175,6 +181,12 @@ namespace SystemVerilogCore.Parsing
             string instanceKey =
                 Verilog.ParsedDocument.KeyGenerator(file, moduleName, parameterOverrides);
             file.RegisterInstanceParsedDocument(instanceKey, parsed);
+
+            // The instance's own key, so the log says WHICH module (and with which
+            // parameter overrides) was parsed - not just which file.
+            Global.AppendLog(
+                "instance " + instanceKey + " " + stopwatch.Elapsed.TotalMilliseconds.ToString("F0") + " ms",
+                LogColor.Info);
 
             return parsed;
         }
