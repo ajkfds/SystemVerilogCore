@@ -96,6 +96,31 @@ namespace SystemVerilogCore.Documents
         public List<VerilogColorSpan> Colors { get; } = new();
 
         /// <summary>
+        /// Drops everything the parser wrote, so a RE-parse starts from a clean
+        /// table.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>Required, not tidiness.</b> Both lists are append-only while a parse
+        /// runs, so re-parsing into the same buffer stacked the new spans ON TOP
+        /// of the previous ones. Measured on one file declaring modA/modB/modC:
+        /// clicking the instances in turn produced 72 → 111 → 150 colour spans
+        /// (28 → 56 → 84 of them inactive), and after the second click EVERY
+        /// module was grey - including the one just selected - because the first
+        /// click's "modA is inactive" span was still there.
+        /// </para>
+        /// <para>
+        /// The fold regions accumulated the same way (6 → 9 → 12), so a re-parsed
+        /// file grew a duplicate fold arrow per click.
+        /// </para>
+        /// </remarks>
+        public void ResetParserOutput()
+        {
+            Colors.Clear();
+            FoldRegions.Clear();
+        }
+
+        /// <summary>
         /// Fold regions the parser recorded on this buffer.
         /// </summary>
         public List<VerilogFoldRegion> FoldRegions { get; } = new();
