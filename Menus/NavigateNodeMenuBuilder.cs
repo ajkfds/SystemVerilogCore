@@ -72,6 +72,32 @@ namespace SystemVerilogCore.Menus
             set;
         }
 
+        /// <summary>
+        /// Runs the whole-design hierarchy walk for a host, or null when no host
+        /// asked for one.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>Why this is here and not on the context.</b> A context describes ONE
+        /// node; the analysis is a session-wide operation that the host may want
+        /// from several rows (a simulator run, a file-list writer, a lint pass).
+        /// Installing it once at startup is the same shape as
+        /// <see cref="ContributedRowInvoker"/>, and it means the row's own code
+        /// stays a plain call.
+        /// </para>
+        /// <para>
+        /// <b>The host does not walk.</b> The hook is implemented by the language
+        /// server over its own walk, so a host's row and the built-in Simulation
+        /// Setup row run one traversal. Both types live in this assembly
+        /// (<see cref="Data.HierarchyAnalysisRequest"/> /
+        /// <see cref="Data.HierarchyAnalysisResult"/>) because they are plain
+        /// data: the request describes a node, the result describes a pass.
+        /// </para>
+        /// </remarks>
+        public static Func<
+            Data.HierarchyAnalysisRequest,
+            Data.HierarchyAnalysisResult?>? HierarchyAnalysisRequested { get; set; }
+
         /// <summary>One row of the menu, with its availability.</summary>
         public sealed class MenuEntry
         {

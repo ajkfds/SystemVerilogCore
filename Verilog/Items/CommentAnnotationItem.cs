@@ -20,7 +20,10 @@ namespace SystemVerilogCore.Verilog.Items
                         comment.Color(VerilogColorType.CommentAnnotation);
                         comment.MoveNext();
 
-                        if (comment.Text != ":") continue;
+                        // The delimiter is a PROJECT setting. Comparing against a
+                        // literal ":" made a configured delimiter ineffective for
+                        // this annotation only (every other reader honoured it).
+                        if (comment.Text != word.ProjectProperty.AnnotationKeyValueDelimiter) continue;
                         comment.Color(VerilogColorType.CommentAnnotation);
                         comment.MoveNext();
 
@@ -38,7 +41,7 @@ namespace SystemVerilogCore.Verilog.Items
                     {
                         comment.Color(VerilogColorType.CommentAnnotation);
                         comment.MoveNext();
-                        if (comment.Text != ":") continue;
+                        if (comment.Text != word.ProjectProperty.AnnotationKeyValueDelimiter) continue;
                         comment.Color(VerilogColorType.CommentAnnotation);
                         comment.MoveNext();
                         while (!comment.EOC)

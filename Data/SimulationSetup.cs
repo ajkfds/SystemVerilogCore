@@ -361,7 +361,15 @@ namespace SystemVerilogCore.Data
             setup.AddEntryPoint(file, buildingBlockName, buildingBlockName);
 
             SearchTraversal traversal = new();
-            SearchHier(file, buildingBlockName, traversal, setup, buildingBlockName);
+            // The root is the requested block of the file as parsed for THIS
+            // request: a plain file parse has no overrides, an instance wrapper
+            // carries its own (the menu passes the instance's file when the node
+            // is an instance), so the identity comes from the parse result.
+            SearchHier(
+                file, buildingBlockName, traversal, setup, buildingBlockName,
+                (topParsedDocument.ParameterOverrides is { Count: > 0 } rootOverrides)
+                    ? rootOverrides
+                    : null);
 
             // Classes referenced by the collected class files pull in more class
             // files. Bounded because a circular reference (A -> B -> A) would
@@ -550,10 +558,19 @@ namespace SystemVerilogCore.Data
         /// turned out to be instance-path independent.
         /// </summary>
         /// <remarks>
+        /// <para>
         /// A permanent "visited" set (which this used to be) made a second instance
         /// path to the same module skip its whole subtree, so the files that only
         /// that path reached were missing. A path-local guard walks it again while
         /// still stopping real cycles.
+        /// </para>
+        /// <para>
+        /// <b>The key carries the parameter overrides.</b> Two instantiations of
+        /// the same module with different overrides are two different designs: a
+        /// <c>generate if</c> branch selected by the parameter instantiates
+        /// different modules, so the files they reach differ. Keying on the file
+        /// alone made the second one a memoisation hit and its whole branch was
+        /// silently dropped from the compile list.
         /// </remarks>
         private sealed class SearchTraversal
         {
@@ -563,21 +580,48 @@ namespace SystemVerilogCore.Data
         }
 
         /// <summary>Depth cap: a pathological self-reference cannot be stopped by key alone.</summary>
+        /// <remarks>
+        /// <b>This cap matters more than it used to.</b> The cycle guard keys on
+        /// the instance identity (module plus parameter overrides), so a recursion
+        /// whose parameters change at every level is no longer treated as a cycle -
+        /// which is correct (it terminates) but means a pathological chain is
+        /// stopped by this limit rather than by the cycle guard.
+        /// </remarks>
         private const int MaxSearchDepth = 512;
 
         /// <summary>
         /// Walks one file's references and instantiations, collecting the files
         /// they reach.
         /// </summary>
+        /// <param name="parameterOverrides">
+        /// The parameter overrides this file is being walked AS, or null for a
+        /// plain file parse. <b>Part of the identity</b>: two instantiations of
+        /// the same module with different overrides are two different designs
+        /// (a <c>generate if</c> branch selected by the parameter instantiates
+        /// different modules), so their subtrees must both be walked.
+        /// </param>
         private static void SearchHier(
             IVerilogSourceFile file,
             string buildingBlockName,
             SearchTraversal traversal,
             SimulationSetup setup,
-            string path)
+            string path,
+            Dictionary<string, Verilog.Expressions.Expression>? parameterOverrides = null)
         {
-            string projectName = file.VerilogProject?.Name ?? string.Empty;
-            string visitedKey = projectName + ":" + file.Id + ":" + buildingBlockName;
+            // <b>The identity is the parse-cache key</b> (project + path + module
+            // + parameter overrides), i.e. exactly what makes two parse results
+            // interchangeable. The same function is used by the parse cache
+            // (`ParsedDocument.KeyGenerator`), by the item tree's instance
+            // identity (`VerilogInstanceItem.InstanceKey`) and by the hierarchy
+            // walk's cycle guard, so this walk cannot disagree with them about
+            // "is this the same node".
+            //
+            // It used to be `project:file.Id:block`, which ignores the overrides:
+            // `child #(.W(4)) u_a()` and `child #(.W(8)) u_b()` produced the SAME
+            // key, so the second branch was a memoisation hit and every file only
+            // that branch reached was silently missing from the compile list.
+            string visitedKey = ParsedDocument.KeyGenerator(
+                file, buildingBlockName, parameterOverrides);
 
             // A subtree already walked from another instance path contributed
             // nothing new, so it can be skipped; anything still on the current
@@ -619,7 +663,11 @@ namespace SystemVerilogCore.Data
                         // Recorded per entry point: two different modules of the
                         // same project (in two of its files) are two tops.
                         ownerSetup.AddEntryPoint(file, buildingBlockName, path);
-                        SearchHier(file, buildingBlockName, traversal, ownerSetup, path);
+                        // Same node, same identity: the overrides travel with it
+                        // into the owning project's setup.
+                        SearchHier(
+                            file, buildingBlockName, traversal, ownerSetup, path,
+                            parameterOverrides);
                         return;
                     }
                 }
@@ -856,7 +904,9 @@ namespace SystemVerilogCore.Data
                 IVerilogSourceFile sourceFile = GetSourceFile(target);
                 if (!subSetup.Files.Contains(sourceFile)) subSetup.Files.Add(sourceFile);
 
-                SearchHier(target, instantiation.SourceName, traversal, subSetup, newPath);
+                SearchHier(
+                    target, instantiation.SourceName, traversal, subSetup, newPath,
+                    instantiation.ParameterOverrides);
                 return;
             }
 
@@ -868,7 +918,12 @@ namespace SystemVerilogCore.Data
             IVerilogSourceFile sourceFileOfDefinition = GetSourceFile(source);
             if (!setup.Files.Contains(sourceFileOfDefinition)) setup.Files.Add(sourceFileOfDefinition);
 
-            SearchHier(source, instantiation.SourceName, traversal, setup, newPath);
+            // The overrides are part of the identity: the instance this
+            // instantiation resolves to is parsed AS ITSELF, so its
+            // `generate if` branches (and the files they reach) depend on them.
+            SearchHier(
+                source, instantiation.SourceName, traversal, setup, newPath,
+                instantiation.ParameterOverrides);
         }
 
         /// <summary>Walks one interface instantiation's target and its dependencies.</summary>
@@ -889,7 +944,9 @@ namespace SystemVerilogCore.Data
             IVerilogSourceFile sourceFileOfDefinition = GetSourceFile(source);
             if (!setup.Files.Contains(sourceFileOfDefinition)) setup.Files.Add(sourceFileOfDefinition);
 
-            SearchHier(source, instantiation.SourceName, traversal, setup, newPath);
+            SearchHier(
+                source, instantiation.SourceName, traversal, setup, newPath,
+                instantiation.ParameterOverrides);
         }
 
         /// <summary>

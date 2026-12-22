@@ -83,11 +83,14 @@ namespace SystemVerilogCore.Verilog.CommentAnnotation
             if (projectProperty.AnnotationKeyValueDelimiter != "")
             {
                 comment.MoveNext();
-                if (comment.Text != ":") return;
+                // The delimiter is a PROJECT setting: comparing against a literal
+                // ":" here made a configured delimiter silently ineffective for
+                // this annotation only (the other readers already honoured it).
+                if (comment.Text != projectProperty.AnnotationKeyValueDelimiter) return;
                 comment.Color(VerilogColorType.CommentAnnotation);
             }
 
-            comment.MoveNextUntilEol(); // :
+            comment.MoveNextUntilEol(); // the delimiter
             comment.Color(VerilogColorType.CommentAnnotation);
 
             portGroup = comment.Text;
@@ -100,10 +103,10 @@ namespace SystemVerilogCore.Verilog.CommentAnnotation
 
             if (projectProperty.AnnotationKeyValueDelimiter != "")
             {
-                if (comment.Text == ":")
+                if (comment.Text == projectProperty.AnnotationKeyValueDelimiter)
                 {
                     comment.Color(VerilogColorType.CommentAnnotation);
-                    comment.MoveNext(); // :
+                    comment.MoveNext(); // the delimiter
                 }
                 else
                 {
@@ -156,10 +159,10 @@ namespace SystemVerilogCore.Verilog.CommentAnnotation
 
             if (projectProperty.AnnotationKeyValueDelimiter != "")
             {
-                if (comment.Text == ":")
+                if (comment.Text == projectProperty.AnnotationKeyValueDelimiter)
                 {
                     comment.Color(VerilogColorType.CommentAnnotation);
-                    comment.MoveNext(); // :
+                    comment.MoveNext(); // the delimiter
                 }
                 else
                 {
