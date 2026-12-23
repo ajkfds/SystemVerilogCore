@@ -193,6 +193,50 @@ namespace SystemVerilogCore.Data
         /// </summary>
         public List<string> UnfoundModules = new();
 
+        /// <summary>
+        /// Why this setup could not be collected completely, or empty when it
+        /// describes the whole design.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>An incomplete list is not a successful one.</b> The collector walks
+        /// the INSTANCE tree, and an instance is a different design from its
+        /// module's plain parse: <c>child #(.W(4)) u_a()</c> and
+        /// <c>child #(.W(8)) u_b()</c> select different <c>generate</c> branches,
+        /// so they reach different files. Reading the file's plain parse for one
+        /// of them silently drops that branch's files from the compile list.
+        /// </para>
+        /// <para>
+        /// When the parameter-applied parse of an instance is not available (and
+        /// cannot be produced here), there is no honest answer, so
+        /// <see cref="Create(IVerilogSourceFile?, string)"/> refuses to return a
+        /// setup at all and these reasons say why. A backend that receives a
+        /// short list cannot tell it is short - which is why the alternative
+        /// (answer with the un-overridden parse) is the worse choice.
+        /// </para>
+        /// </remarks>
+        public List<string> IncompleteReasons { get; } = new();
+
+        /// <summary>True when <see cref="IncompleteReasons"/> has an entry.</summary>
+        public bool Incomplete => IncompleteReasons.Count > 0;
+
+        /// <summary>
+        /// Records that this collection could not be completed, and why.
+        /// </summary>
+        /// <remarks>
+        /// Stored on the ROOT setup: a reason found while walking a referenced
+        /// project makes the whole compile list untrustworthy, and
+        /// <see cref="Create(IVerilogSourceFile?, string)"/> only looks at the
+        /// setup it returns.
+        /// </remarks>
+        private static void AddIncomplete(SimulationSetup setup, string reason)
+        {
+            SimulationSetup root = setup.RootSetup ?? setup;
+            if (root.IncompleteReasons.Contains(reason)) return;
+            root.IncompleteReasons.Add(reason);
+            root.Log("incomplete: " + reason);
+        }
+
         /// <summary>The project this setup collects for.</summary>
         public IVerilogProject? Project;
 
@@ -371,6 +415,17 @@ namespace SystemVerilogCore.Data
                     ? rootOverrides
                     : null);
 
+            // The depth cap stops a pathological chain, and a stopped walk is a
+            // short file list. Reported like any other incomplete reason (see
+            // IncompleteReasons) instead of being returned as if it were the
+            // whole design.
+            if (traversal.Truncated)
+            {
+                AddIncomplete(setup,
+                    "the hierarchy walk hit its depth cap of " + MaxSearchDepth
+                    + " levels, so the levels below it were not collected");
+            }
+
             // Classes referenced by the collected class files pull in more class
             // files. Bounded because a circular reference (A -> B -> A) would
             // otherwise alternate batches forever.
@@ -409,6 +464,17 @@ namespace SystemVerilogCore.Data
             ReorderFilesByClassDependencies(setup);
 
             if (setup.Failed) return null;
+
+            // <b>Do not answer with a list that is known to be short.</b>
+            //
+            // The reasons were recorded while walking (an instance whose
+            // parameter-applied parse could not be obtained, a referenced project
+            // that does not resolve). Returning the partial setup anyway would put
+            // a plausible-looking file list in front of the user with nothing in it
+            // saying a branch is missing - the failure mode this collector exists
+            // to avoid. The reasons are in the log (see AddIncomplete) and in
+            // Messages, so "why is there no answer" is answerable.
+            if (setup.Incomplete) return null;
 
             foreach (string module in CollectUnfoundModules(setup, new List<SimulationSetup>()))
             {
@@ -645,7 +711,18 @@ namespace SystemVerilogCore.Data
 
             try
             {
-                ParsedDocument? parsedDocument = file.VerilogParsedResult as ParsedDocument;
+                // <b>Read the parse of THIS instance, not of the file.</b>
+                //
+                // A file's plain parse uses the declared default parameters. A
+                // module instantiated as `child #(.W(4))` is a different design:
+                // a `generate if` selected by W instantiates different modules,
+                // so its dependencies are not the file parse's dependencies.
+                // Reading `file.VerilogParsedResult` here is what dropped the
+                // files under a parameter-selected generate branch from the
+                // compile list (and, worse, reported that short list as
+                // complete).
+                ParsedDocument? parsedDocument = ResolveParseFor(
+                    setup, file, buildingBlockName, parameterOverrides);
                 if (parsedDocument?.Root == null) return;
 
                 IVerilogProject? project = file.VerilogProject;
@@ -784,6 +861,216 @@ namespace SystemVerilogCore.Data
                     traversal.Clean.Add(visitedKey);
                 }
             }
+        }
+
+        /// <summary>
+        /// The parse result this walk must read for
+        /// <paramref name="buildingBlockName"/> as it was reached with
+        /// <paramref name="parameterOverrides"/>, or null when it is not
+        /// available (in which case the collection is marked incomplete).
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>Why the file's plain parse is not the answer.</b> The walk used to
+        /// read <c>file.VerilogParsedResult</c> regardless of the overrides it
+        /// had just used as the node identity. That parse carries the DECLARED
+        /// default parameters, so a module instantiated as
+        /// <c>child #(.W(4))</c> was walked as <c>W = default</c>: the
+        /// <c>generate if</c> branch that <c>W = 4</c> selects was not the branch
+        /// that was read, and the files under it were missing from the compile
+        /// list. The identity already distinguished the two instances; the
+        /// parse it read did not, which is what made the answer silently short.
+        /// </para>
+        /// <para>
+        /// <b>Two ways the right parse can already be at hand.</b> The file
+        /// handed in may BE the instance (a host passes the instance's own
+        /// parse view, whose key already matches), or the instance cache may
+        /// hold it under the same key (<c>ParsedDocument.KeyGenerator</c>, i.e.
+        /// project + path + module + overrides - the identity this walk uses).
+        /// The cache is the normal case: the hierarchy walk parsed the instance
+        /// before the collector ran.
+        /// </para>
+        /// <para>
+        /// <b>No answer is better than a wrong one.</b> If neither holds, the
+        /// walk cannot know what this instance instantiates. Reporting that as
+        /// <see cref="IncompleteReasons"/> makes
+        /// <see cref="Create(IVerilogSourceFile?, string)"/> refuse to return the
+        /// partial list, because a backend that receives a short file list
+        /// cannot tell it is short.
+        /// </para>
+        /// </remarks>
+        private static ParsedDocument? ResolveParseFor(
+            SimulationSetup setup,
+            IVerilogSourceFile file,
+            string buildingBlockName,
+            Dictionary<string, Verilog.Expressions.Expression>? parameterOverrides)
+        {
+            ParsedDocument? plain = file.VerilogParsedResult as ParsedDocument;
+
+            // No overrides: the file's own parse IS this design (the declared
+            // defaults). This is the class / package / interface path too.
+            if (parameterOverrides == null || parameterOverrides.Count == 0)
+            {
+                if (plain?.Root == null)
+                {
+                    AddIncomplete(setup, MissingParseReason(file, buildingBlockName, null));
+                    return null;
+                }
+                if (plain.ParseMode == SystemVerilogCore.Parsing.VerilogParseMode.LoadParse)
+                {
+                    // An index parse stops at the building-block header, so its
+                    // bodies hold no instantiations. Walking it would report the
+                    // module as having no dependencies at all.
+                    AddIncomplete(setup,
+                        "the parse of " + Describe(file) + " is an index parse, so its bodies"
+                        + " (and the instances in them) were never read");
+                    return null;
+                }
+                return plain;
+            }
+
+            string key = ParsedDocument.KeyGenerator(file, buildingBlockName, parameterOverrides);
+
+            // The file handed in may already BE this instance's parse: the key
+            // matches, so there is nothing to look up.
+            if (plain?.Root != null && string.Equals(plain.Key, key, StringComparison.Ordinal))
+            {
+                return plain;
+            }
+
+            // The instance cache: the parameter-applied parse of exactly this
+            // (file, module, overrides) triple. It is the same table the
+            // hierarchy listing reads, so the collector cannot disagree with
+            // what the tree showed.
+            if (file.GetInstancedParsedDocument(key) is ParsedDocument applied
+                && applied.Root != null
+                && applied.Root.BuildingBlocks.ContainsKey(buildingBlockName))
+            {
+                return applied;
+            }
+
+            // Not cached: produce it now.
+            //
+            // <b>Producing it is part of the answer, not an optimisation.</b> The
+            // host contract exposes a parser factory for exactly this parse
+            // (`CreateVerilogInstanceDocumentParser`), so the collector can walk
+            // the instance the parameter selection actually produces instead of
+            // the declared defaults. A host that cannot parse returns null, and
+            // only then is there no honest answer.
+            ParsedDocument? produced = ParseInstanceOnDemand(
+                file, buildingBlockName, parameterOverrides, key, out string? failure);
+            if (produced != null) return produced;
+
+            AddIncomplete(
+                setup,
+                MissingParseReason(file, buildingBlockName, parameterOverrides)
+                + (failure == null ? string.Empty : " (" + failure + ")"));
+            return null;
+        }
+
+        /// <summary>
+        /// Parses one parameter-overridden instance through the host's parser
+        /// factory and records the result under its cache key.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>Why the collector drives a parse at all.</b> It has to read what
+        /// this instance instantiates, and that is only knowable from a parse with
+        /// the overrides applied. The alternative - reading the file's plain parse
+        /// - is what produced a compile list that silently omitted a
+        /// <c>generate</c> branch.
+        /// </para>
+        /// <para>
+        /// <b>Recorded under the key the rest of the system reads.</b>
+        /// <c>ParsedDocument.KeyGenerator</c> is the identity used by the parse
+        /// cache, the item tree and this walk, so registering here means the
+        /// hierarchy listing and a later collection reuse this result instead of
+        /// parsing again.
+        /// </para>
+        /// <para>
+        /// It is synchronous on purpose: the caller is already a blocking menu row
+        /// (see <see cref="Create(IVerilogSourceFile?, string)"/>), and a
+        /// fire-and-forget parse would let the walk read a result that is not
+        /// there yet.
+        /// </para>
+        /// </remarks>
+        private static ParsedDocument? ParseInstanceOnDemand(
+            IVerilogSourceFile file,
+            string buildingBlockName,
+            Dictionary<string, Verilog.Expressions.Expression> parameterOverrides,
+            string key,
+            out string? failure)
+        {
+            failure = null;
+            try
+            {
+                Parsing.IVerilogDocumentParser? parser = file.CreateVerilogInstanceDocumentParser(
+                    buildingBlockName,
+                    parameterOverrides,
+                    Parsing.VerilogParseMode.HierarchyParse,
+                    null);
+                if (parser == null)
+                {
+                    failure = "this host cannot parse an instance";
+                    return null;
+                }
+
+                parser.ParseAsync().GetAwaiter().GetResult();
+
+                if (parser.ParsedDocument is not ParsedDocument parsed || parsed.Root == null)
+                {
+                    failure = "the parse produced no result";
+                    return null;
+                }
+                if (!parsed.Root.BuildingBlocks.ContainsKey(buildingBlockName))
+                {
+                    failure = "the parse did not produce the block " + buildingBlockName;
+                    return null;
+                }
+
+                file.RegisterInstanceParsedDocument(key, parsed);
+                return parsed;
+            }
+            catch (Exception ex)
+            {
+                failure = ex.Message;
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Why the parameter-applied parse of one instance is missing, in a form
+        /// a log line can carry.
+        /// </summary>
+        private static string MissingParseReason(
+            IVerilogSourceFile file,
+            string buildingBlockName,
+            Dictionary<string, Verilog.Expressions.Expression>? parameterOverrides)
+        {
+            if (parameterOverrides == null || parameterOverrides.Count == 0)
+            {
+                return "no parse result for " + Describe(file) + ":" + buildingBlockName;
+            }
+
+            List<string> overrides = new();
+            foreach (KeyValuePair<string, Verilog.Expressions.Expression> pair in parameterOverrides)
+            {
+                string value;
+                try { value = pair.Value.ConstantValueString(); }
+                catch { value = "?"; }
+                overrides.Add(pair.Key + "=" + value);
+            }
+
+            return "the parse of " + Describe(file) + ":" + buildingBlockName
+                + " with #(" + string.Join(", ", overrides) + ") is not available, so the"
+                + " instances that this parameter selection produces cannot be collected";
+        }
+
+        /// <summary>The file as a log line names it.</summary>
+        private static string Describe(IVerilogSourceFile file)
+        {
+            try { return file.FileRelativePath; }
+            catch { return file.Id; }
         }
 
         /// <summary>
