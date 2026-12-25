@@ -49,6 +49,30 @@ namespace SystemVerilogCore.Data
         /// </summary>
         private readonly Action<VerilogItem>? parseIfNeeded;
 
+        /// <summary>
+        /// Called when a node this factory created announces a presentation
+        /// change, so the host can surface it (the language server pushes
+        /// <c>rtl/hierarchyInvalidated</c>; the desktop editor repaints).
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>This is the subscription the language server was missing.</b>
+        /// <see cref="VerilogItem.PresentationChanged"/> is an event ON THE ITEM,
+        /// and <see cref="VerilogTreeUpdater"/> documents that "the language
+        /// server subscribes from LspHandler" - but nothing ever did, so every
+        /// <see cref="VerilogItem.NotifyPresentationChanged"/> fired into an
+        /// empty subscriber list. A background parse therefore filled in a level
+        /// and told nobody: the client never re-asked, and a clicked instance
+        /// stayed unexpanded in the tree.
+        /// </para>
+        /// <para>
+        /// Hooking it HERE, in the factory, is what makes it impossible to miss
+        /// a node: every item the builder creates goes through
+        /// <see cref="Adopt"/>, so a new node type cannot silently opt out.
+        /// </para>
+        /// </remarks>
+        private readonly Action<VerilogItem>? presentationChanged;
+
         public VerilogItemFactory(VerilogItemProject project)
             : this(project, null)
         {
@@ -62,9 +86,23 @@ namespace SystemVerilogCore.Data
         /// already parsed.
         /// </param>
         public VerilogItemFactory(VerilogItemProject project, Action<VerilogItem>? parseIfNeeded)
+            : this(project, parseIfNeeded, null)
+        {
+        }
+
+        /// <param name="presentationChanged">
+        /// Called whenever a node this factory created announces a presentation
+        /// change. The host uses it to push the change to its view; null when the
+        /// caller does not need it (tests, a one-shot walk).
+        /// </param>
+        public VerilogItemFactory(
+            VerilogItemProject project,
+            Action<VerilogItem>? parseIfNeeded,
+            Action<VerilogItem>? presentationChanged)
         {
             this.project = project ?? throw new ArgumentNullException(nameof(project));
             this.parseIfNeeded = parseIfNeeded;
+            this.presentationChanged = presentationChanged;
         }
 
         /// <summary>
@@ -230,6 +268,13 @@ namespace SystemVerilogCore.Data
         private VerilogItem Adopt(IVerilogTreeNode parent, VerilogItem node)
         {
             if (parseIfNeeded != null) node.ParseIfNeeded = parseIfNeeded;
+
+            // Every node the builder creates passes through here, so this is the
+            // one place that cannot miss one (see presentationChanged).
+            if (presentationChanged != null)
+            {
+                node.PresentationChanged += presentationChanged;
+            }
 
             if (parent is VerilogItem parentItem)
             {
