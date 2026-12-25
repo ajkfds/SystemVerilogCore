@@ -319,6 +319,60 @@ namespace SystemVerilogCore.Menus
         }
 
         /// <summary>
+        /// The catalog entry ids that need a VS Code command registered at run
+        /// time, as JSON - <c>{ "prefix": "...", "ids": [ ... ] }</c>.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>Why the client fetches this instead of carrying a list.</b> The
+        /// extension used to hold a hand-maintained array of ids
+        /// (<c>GENERATED_HIERARCHY_MENU_IDS</c>) that a test compared against this
+        /// catalog. That works only while nothing outside the repository adds a
+        /// row - and the wrapper exists precisely to add rows. With a wrapper
+        /// row, the generated <c>package.json</c> declared a command the client
+        /// never registered, so clicking it reported "command not found".
+        /// </para>
+        /// <para>
+        /// So the ids are asked for at run time, from the same catalog the
+        /// <c>package.json</c> was generated from. The client registers exactly
+        /// these and keeps no copy, which is what removes the "fix the wrapper id
+        /// in the client too" step.
+        /// </para>
+        /// </remarks>
+        /// <summary>
+        /// The catalog entry ids that need a VS Code command, plus the prefix
+        /// they are registered under - the shape the client's
+        /// <c>rtl/hierarchyMenuCommandIds</c> request answers with.
+        /// </summary>
+        public static object CommandIds()
+        {
+            Manifest manifest = Build();
+            List<string> ids = new();
+            foreach (ManifestCommand command in manifest.Commands)
+            {
+                if (!command.Command.StartsWith(CommandPrefix, StringComparison.Ordinal)) continue;
+                ids.Add(command.Command.Substring(CommandPrefix.Length));
+            }
+            return new { prefix = CommandPrefix, ids };
+        }
+
+        public static string ToCommandIdsJson()
+        {
+            Manifest manifest = Build();
+            List<string> ids = new();
+            foreach (ManifestCommand command in manifest.Commands)
+            {
+                if (!command.Command.StartsWith(CommandPrefix, StringComparison.Ordinal)) continue;
+                ids.Add(command.Command.Substring(CommandPrefix.Length));
+            }
+            return System.Text.Json.JsonSerializer.Serialize(new
+            {
+                prefix = CommandPrefix,
+                ids,
+            }, CreateSerializerOptions());
+        }
+
+        /// <summary>
         /// Rewrites the hierarchy-menu blocks of a <c>package.json</c> in place,
         /// or (with <paramref name="write"/> false) only reports whether they
         /// are already current.
