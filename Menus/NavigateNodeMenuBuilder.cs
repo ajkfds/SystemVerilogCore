@@ -554,10 +554,22 @@ namespace SystemVerilogCore.Menus
                     // The HOST re-parses (only it can drive the parser), so this
                     // row is a hook like SimulationSetupText: the builder decides
                     // that the row applies, the host does the work.
-                    result.Text = context.ParseAllItemsText?.Invoke(context) ?? string.Empty;
-                    if (result.Text.Length == 0)
+                    // <b>No text is set on purpose.</b> The host reports the
+                    // outcome itself (it appends a summary to the parse log), and
+                    // the client opens a document for any text it is handed - which
+                    // for this row meant a tab appearing with a one-line summary
+                    // instead of the file the user was working on.
+                    //
+                    // The hook is still called, because calling it IS the work.
+                    // `null` from the hook means "this host cannot re-parse", which
+                    // is the only case that becomes a message.
+                    if (context.ParseAllItemsText == null)
                     {
                         result.Message = "this host cannot re-parse the hierarchy";
+                    }
+                    else
+                    {
+                        context.ParseAllItemsText.Invoke(context);
                     }
                     break;
 
