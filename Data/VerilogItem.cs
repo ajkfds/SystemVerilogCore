@@ -288,6 +288,17 @@ namespace SystemVerilogCore.Data
     /// </summary>
     public class VerilogItemList : IEnumerable<VerilogItem>
     {
+        // <b>Guarded, because the hierarchy walk is (or can be) concurrent.</b>
+        // A plain Dictionary + List was not: AddOrUpdate is a three-step
+        // operation (ContainsKey -> order.Add -> items[name] = item), so two
+        // threads could corrupt `order` or throw "Collection was modified" from
+        // GetSnapShot while another thread added a child.
+        //
+        // The lock is per LIST, not global: two files' children are independent,
+        // and the walk touches many files. A ConcurrentDictionary alone would not
+        // do, because `order` has to stay consistent with `items` (the tree's
+        // display order is part of what the listing promises).
+        private readonly object sync = new();
         private readonly Dictionary<string, VerilogItem> items = new(StringComparer.Ordinal);
         private readonly List<string> order = new();
 
@@ -295,43 +306,63 @@ namespace SystemVerilogCore.Data
         public void AddOrUpdate(string name, VerilogItem item)
         {
             if (string.IsNullOrEmpty(name) || item == null) return;
-            if (!items.ContainsKey(name)) order.Add(name);
-            items[name] = item;
+            lock (sync)
+            {
+                if (!items.ContainsKey(name)) order.Add(name);
+                items[name] = item;
+            }
         }
 
         /// <summary>Removes the child under <paramref name="name"/>.</summary>
         public bool TryRemove(string name)
         {
             if (string.IsNullOrEmpty(name)) return false;
-            if (!items.Remove(name)) return false;
-            order.Remove(name);
-            return true;
+            lock (sync)
+            {
+                if (!items.Remove(name)) return false;
+                order.Remove(name);
+                return true;
+            }
         }
 
         /// <summary>The child under <paramref name="name"/>, or null.</summary>
         public bool TryGetValue(string name, out VerilogItem? item)
         {
-            if (items.TryGetValue(name, out VerilogItem? found))
+            lock (sync)
             {
-                item = found;
-                return true;
+                if (items.TryGetValue(name, out VerilogItem? found))
+                {
+                    item = found;
+                    return true;
+                }
+                item = null;
+                return false;
             }
-            item = null;
-            return false;
         }
 
         /// <summary>Number of children.</summary>
-        public int Count => items.Count;
+        public int Count
+        {
+            get { lock (sync) return items.Count; }
+        }
 
         /// <summary>Every child, in insertion order.</summary>
+        /// <remarks>
+        /// A snapshot taken under the lock: the caller gets a stable list it can
+        /// walk while another thread adds or removes a child. Without the lock
+        /// this threw "Collection was modified" from the hierarchy walk.
+        /// </remarks>
         public IReadOnlyList<VerilogItem> GetSnapShot()
         {
-            List<VerilogItem> result = new(order.Count);
-            foreach (string name in order)
+            lock (sync)
             {
-                if (items.TryGetValue(name, out VerilogItem? item) && item != null) result.Add(item);
+                List<VerilogItem> result = new(order.Count);
+                foreach (string name in order)
+                {
+                    if (items.TryGetValue(name, out VerilogItem? item) && item != null) result.Add(item);
+                }
+                return result;
             }
-            return result;
         }
 
         public IEnumerator<VerilogItem> GetEnumerator() => GetSnapShot().GetEnumerator();
