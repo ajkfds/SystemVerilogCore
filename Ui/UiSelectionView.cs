@@ -320,7 +320,18 @@ namespace SystemVerilogCore.Ui
         /// <summary>One row, as a clickable line of items.</summary>
         private UiItem BuildRow(int index, UiSelectionRow source, bool isNavigationList)
         {
-            UiState state = UiSelectionModel.StateOf(source.CurrentValue, _model.ResultAt(index));
+            // <b>A navigation row has NO decision state.</b>
+            //
+            // `StateOf` compares "what is written" with "what will be written",
+            // which is a question only a row that WRITES something can answer. A
+            // Connection Check row is a destination, so it has no current value
+            // and no candidate - `StateOf` therefore answered `Empty`, and the
+            // host painted the whole row at 50% opacity (`.state-empty`). That
+            // dimmed the parser colours the row was given, so a correctly
+            // coloured row looked washed out.
+            UiState state = isNavigationList
+                ? UiState.None
+                : UiSelectionModel.StateOf(source.CurrentValue, _model.ResultAt(index));
             string best = source.Candidates.Count > 0 ? source.Candidates[0] : string.Empty;
             string result = _model.ResultAt(index) ?? string.Empty;
 
