@@ -224,5 +224,26 @@ namespace SystemVerilogCore.Ui
         /// model and the states stay the view's.
         /// </remarks>
         public Func<UiSelectionRow, string?, string>? RenderRow { get; init; }
+
+        /// <summary>
+        /// Renders a row's own text with the parser's colours, or null for the
+        /// plain <see cref="RenderRow"/> text.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>Why a second hook instead of colouring <see cref="RenderRow"/>.</b>
+        /// <see cref="RenderRow"/> returns one string, and a string cannot carry
+        /// run boundaries: a row like <c>DRIVER assign top.u_mid mid.sv:42</c>
+        /// has four different kinds of thing in it, and the editor paints each
+        /// one with its own palette slot. Turning the string back into runs would
+        /// mean re-tokenising text the parser already tokenised, which is exactly
+        /// the second implementation this layer exists to avoid.
+        /// </para>
+        /// <para>
+        /// <b>Optional on purpose.</b> A host that cannot render runs still has
+        /// <see cref="RenderRow"/> to fall back on, so adding colour is additive.
+        /// </para>
+        /// </remarks>
+        public Func<UiSelectionRow, UiNode?>? RichRow { get; init; }
     }
 }

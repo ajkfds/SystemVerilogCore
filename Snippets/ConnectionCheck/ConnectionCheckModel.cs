@@ -95,6 +95,13 @@ namespace SystemVerilogCore.Snippets.ConnectionCheck
         /// <summary>The signal name as written at this access.</summary>
         public string SignalName { get; init; } = "";
 
+        /// <summary>
+        /// The palette slot the signal name has at this access, so the row can
+        /// paint the name the way the editor does (a net is a net, a register is
+        /// a register). Null when the parse did not paint it.
+        /// </summary>
+        public Documents.VerilogColorType? SignalTone { get; init; }
+
         /// <summary>True for a driver, false for a receiver.</summary>
         public bool IsDriver => Kind == ConnectionCheckEndpointKind.Driver;
     }

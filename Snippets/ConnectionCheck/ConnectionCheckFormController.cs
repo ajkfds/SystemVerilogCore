@@ -139,6 +139,7 @@ namespace SystemVerilogCore.Snippets.ConnectionCheck
                 EmptyMessage = model.Message ?? "nothing drives or reads this signal",
                 Rows = BuildRows(model),
                 RenderRow = (row, _) => RenderRow(model, row),
+                RichRow = row => BuildRichRow(model, row),
                 Activate = (index, _) => Activate(model, index),
             };
         }
@@ -229,6 +230,84 @@ namespace SystemVerilogCore.Snippets.ConnectionCheck
             }
             return sb.ToString();
         }
+
+        /// <summary>
+        /// The row's text with the parser's colours, or null when the row has no
+        /// endpoint (the view then falls back to <see cref="RenderRow"/>).
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>The same words as <see cref="RenderRow"/>, coloured.</b> The run
+        /// boundaries are decided here and nowhere else, so the plain and the
+        /// coloured row cannot say different things: both are built from the same
+        /// four pieces (kind, access, instance path, file:line), and only the
+        /// colouring differs.
+        /// </para>
+        /// <para>
+        /// <b>Why the tones are what they are.</b>
+        /// </para>
+        /// <list type="bullet">
+        /// <item>the kind (<c>DRIVER</c> / <c>RECEIVER</c>) and the access phrase
+        /// (<c>assign</c>) are the parser's <c>Keyword</c> slot: they are language
+        /// keywords, and that is how the editor paints them;</item>
+        /// <item>the instance path is an <c>Identifier</c>: it is a path of
+        /// instance names;</item>
+        /// <item>the file name and line are muted, because they are the form's
+        /// own locating decoration and not something the parser resolved;</item>
+        /// <item>the signal name takes the slot the parse actually painted at
+        /// that access (<see cref="ConnectionCheckEndpoint.SignalTone"/>), so a
+        /// net, a register and a parameter each keep their own colour.</item>
+        /// </list>
+        /// </remarks>
+        internal static UiNode? BuildRichRow(ConnectionCheckModel model, UiSelectionRow row)
+        {
+            ConnectionCheckEndpoint? endpoint = FindEndpoint(model, row.Key);
+            if (endpoint == null) return null;
+
+            UiStack line = new() { Horizontal = true, Gap = 0 };
+
+            line.Children.Add(Run(endpoint.IsDriver ? "DRIVER    " : "RECEIVER  ",
+                Documents.VerilogColorType.Keyword));
+            line.Children.Add(Run(endpoint.Description, Documents.VerilogColorType.Keyword));
+
+            line.Children.Add(Run("  "));
+            line.Children.Add(Run(
+                endpoint.InstancePath.Length > 0 ? endpoint.InstancePath : "(top level)",
+                Documents.VerilogColorType.Identifier));
+
+            if (endpoint.FileName.Length > 0)
+            {
+                line.Children.Add(Run("  "));
+                line.Children.Add(Run(
+                    endpoint.FileName + ":" + (endpoint.Line + 1),
+                    Documents.VerilogColorType.Comment));
+            }
+
+            // The traced signal itself, in the colour the parse gave it at this
+            // access. Last, because it is what the user is following down the
+            // list.
+            if (endpoint.SignalName.Length > 0)
+            {
+                line.Children.Add(Run("  "));
+                line.Children.Add(Run(endpoint.SignalName, endpoint.SignalTone));
+            }
+
+            return line;
+        }
+
+        /// <summary>
+        /// One coloured run of a row. <paramref name="tone"/> null means the
+        /// host's default foreground (the spacing runs).
+        /// </summary>
+        private static UiText Run(string text, Documents.VerilogColorType? tone = null) => new()
+        {
+            Text = text,
+            Kind = UiTextKind.Monospace,
+            // A row is one line: the runs must not wrap between each other, or
+            // the coloured pieces land on different lines than the plain text.
+            NoWrap = true,
+            Tone = tone,
+        };
 
         /// <summary>
         /// The host operations for a row: select the node in the RTL Hierarchy,

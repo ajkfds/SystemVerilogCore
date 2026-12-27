@@ -55,6 +55,7 @@ namespace SystemVerilogCore.Ui
                 Apply = form.Apply,
                 Activate = form.Activate,
                 RenderRow = form.RenderRow,
+                RichRow = form.RichRow,
                 ResolveIndex = resolveIndex,
             };
         }

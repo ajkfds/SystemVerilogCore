@@ -119,6 +119,13 @@ namespace SystemVerilogCore.Ui
         public Func<UiSelectionRow, string?, string>? RenderRow { get; set; }
 
         /// <summary>
+        /// Renders a row's own text with the parser's colours, or null for the
+        /// plain <see cref="RenderRow"/> text. <see cref="RichRow"/> wins when
+        /// both are set: colour is strictly more information than a string.
+        /// </summary>
+        public Func<UiSelectionRow, UiNode?>? RichRow { get; set; }
+
+        /// <summary>
         /// A message to show above the rows (why an apply did not happen). Cleared
         /// at the start of every event, so a stale complaint cannot outlive the
         /// state it described.
@@ -408,6 +415,24 @@ namespace SystemVerilogCore.Ui
         private UiItem BuildExpression(
             int index, UiSelectionRow source, string? chosen, string result, string best, UiState state)
         {
+            // A row that can colour its own text wins over the plain string: the
+            // colour carries the run boundaries the string cannot, and both hooks
+            // describe the same row.
+            if (RichRow != null)
+            {
+                UiNode? rich = RichRow(source);
+                if (rich != null)
+                {
+                    UiItem? item = UiItemImport.FromNode(rich);
+                    if (item != null)
+                    {
+                        item.Id = "expr:" + index;
+                        item.State = state;
+                        return item;
+                    }
+                }
+            }
+
             if (RenderRow != null)
             {
                 return new UiLabel

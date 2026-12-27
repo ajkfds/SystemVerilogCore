@@ -254,6 +254,7 @@ namespace SystemVerilogCore.Snippets.ConnectionCheck
                     Line = line,
                     Character = character,
                     SignalName = signal.Name,
+                    SignalTone = ColorAt(text, reference.Index),
                     Description = DescribeAccess(text, reference.Index, kind),
                 };
 
@@ -427,6 +428,30 @@ namespace SystemVerilogCore.Snippets.ConnectionCheck
                 int length = text.GetLineLength(line);
                 if (length <= 0) return string.Empty;
                 return text.CreateString(start, length);
+            }
+
+            /// <summary>
+            /// The palette slot the parser painted at <paramref name="index"/>,
+            /// or null when nothing covers it.
+            /// </summary>
+            /// <remarks>
+            /// <b>Read from the parse, never re-derived.</b> The parser already
+            /// decided whether this identifier is a net, a register or a
+            /// parameter, and it wrote that decision into the colour spans. A
+            /// caller that guessed from the text would be a second opinion that
+            /// can disagree with the editor's own highlighting - which is the
+            /// one thing a "same colours as the code" requirement cannot afford.
+            /// </remarks>
+            private static Documents.VerilogColorType? ColorAt(
+                IVerilogTextDocument text, int index)
+            {
+                foreach (VerilogColorSpan span in text.GetColorSpans())
+                {
+                    if (index < span.Index) break;
+                    if (index >= span.Index + span.Length) continue;
+                    return (Documents.VerilogColorType)span.ColorIndex;
+                }
+                return null;
             }
 
             private static bool ContainsWord(string line, string word)
