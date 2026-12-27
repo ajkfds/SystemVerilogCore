@@ -39,6 +39,21 @@ namespace SystemVerilogCore.Ui
         public int? Character { get; init; }
 
         /// <summary>
+        /// For <c>reveal</c>: length in characters of the word to SELECT, or
+        /// null / 0 to only place the caret at <see cref="Character"/>.
+        /// </summary>
+        /// <remarks>
+        /// A row of a navigation list points at an ACCESS, and an access is a
+        /// word (<c>net</c> in <c>assign net = 1'b1;</c>). Revealing the position
+        /// alone leaves the caret in front of it, so the user cannot tell which
+        /// of several identifiers on the line was meant - and the next keystroke
+        /// edits the wrong place. The length comes from the parser's own
+        /// reference, so the selection is exactly the word the trace followed.
+        /// </remarks>
+        [JsonPropertyName("length")]
+        public int? Length { get; init; }
+
+        /// <summary>
         /// Edits for <c>applyTextEdits</c>. The host applies them in order.
         /// </summary>
         [JsonPropertyName("edits")]

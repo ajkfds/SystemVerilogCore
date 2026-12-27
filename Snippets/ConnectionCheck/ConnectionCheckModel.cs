@@ -81,6 +81,17 @@ namespace SystemVerilogCore.Snippets.ConnectionCheck
         public int Character { get; init; }
 
         /// <summary>
+        /// Length in characters of the identifier at this access, so a host can
+        /// SELECT the word instead of only placing a caret in front of it.
+        /// </summary>
+        /// <remarks>
+        /// Zero means "not known" (a host then reveals the position only). The
+        /// parser records the reference's own length, so this is the exact word
+        /// the trace followed - not a length re-derived from the text.
+        /// </remarks>
+        public int Length { get; init; }
+
+        /// <summary>
         /// How the signal is driven / read here, as one short phrase:
         /// "assign", "always_ff", "output port", "input port", "used", ...
         ///

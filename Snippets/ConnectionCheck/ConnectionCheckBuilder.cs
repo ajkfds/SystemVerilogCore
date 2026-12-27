@@ -253,6 +253,10 @@ namespace SystemVerilogCore.Snippets.ConnectionCheck
                     FileName = FileNameOf(document),
                     Line = line,
                     Character = character,
+                    // The parser's own reference length: the exact word the trace
+                    // followed, so the host can select it rather than re-derive a
+                    // word boundary from the text.
+                    Length = reference.Length,
                     SignalName = signal.Name,
                     SignalTone = ColorAt(text, reference.Index),
                     Description = DescribeAccess(text, reference.Index, kind),

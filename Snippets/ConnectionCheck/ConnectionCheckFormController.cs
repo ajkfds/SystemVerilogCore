@@ -348,12 +348,18 @@ namespace SystemVerilogCore.Snippets.ConnectionCheck
             });
 
             // 2. Select the access itself (the drive / receive site).
+            //
+            // `Length` makes the host SELECT the identifier, not just put a caret
+            // in front of it: a row names one access, and a line can hold several
+            // identifiers (`assign net = other;`), so a bare position leaves the
+            // user unable to see which one was meant.
             actions.Add(new HostAction
             {
                 Kind = "reveal",
                 Uri = endpoint.Uri,
                 Line = endpoint.Line,
                 Character = endpoint.Character,
+                Length = endpoint.Length,
             });
 
             return actions;
