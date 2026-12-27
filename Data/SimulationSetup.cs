@@ -1310,26 +1310,107 @@ namespace SystemVerilogCore.Data
         }
 
         /// <summary>Collects the file that declares the type a declaration uses.</summary>
+        /// <remarks>
+        /// <para>
+        /// <b>A typedef is an ALIAS, not a compilation unit.</b> It used to be
+        /// treated exactly like a class reference - its name was looked up in
+        /// <c>UnitNameSpace</c> and a failed lookup was reported as an unresolved
+        /// module. That is wrong twice over:
+        /// </para>
+        /// <list type="bullet">
+        /// <item>a typedef declared inside a module / interface / class is not in
+        /// <c>UnitNameSpace</c> at all (that table holds compilation-unit-scope
+        /// declarations only), so every such alias was reported as missing - the
+        /// reported "typedef'd types show up under unresolved";</item>
+        /// <item>a typedef of a plain data type (<c>struct</c>, <c>enum</c>, a
+        /// vector) never names another compilation unit, so there is nothing to
+        /// collect and nothing to report either.</item>
+        /// </list>
+        /// <para>
+        /// So the alias is resolved to the type BEHIND it: a typedef of a class
+        /// still collects that class's file (the reason this walk exists), and a
+        /// typedef of a data type collects nothing.
+        /// </para>
+        /// </remarks>
         private static void AppendClassInstance(
             IVerilogSourceFile file,
             DataObject dataObject,
             SearchTraversal traversal,
             SimulationSetup setup)
         {
-            string? typeName = null;
-
             if (dataObject is Verilog.DataObjects.Variables.Object objectInstance)
             {
-                typeName = objectInstance.GetSourceClass()?.Name;
-            }
-            else if (dataObject is UserDefinedVariable userDefined
-                && userDefined.DataType is UserDefinedType userDefinedType)
-            {
-                typeName = userDefinedType.Typedef?.Name;
+                string? sourceClassName = objectInstance.GetSourceClass()?.Name;
+                if (string.IsNullOrEmpty(sourceClassName)) return;
+                AppendClass(file, sourceClassName, traversal, setup, new List<string>());
+                return;
             }
 
-            if (string.IsNullOrEmpty(typeName)) return;
-            AppendClass(file, typeName, traversal, setup, new List<string>());
+            if (dataObject is UserDefinedVariable userDefined
+                && userDefined.DataType is UserDefinedType userDefinedType)
+            {
+                AppendTypedefTarget(file, userDefinedType.Typedef, traversal, setup);
+            }
+        }
+
+        /// <summary>
+        /// Follows a typedef to the type it aliases, collecting that type's file
+        /// when the alias names a class.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>Nothing is reported here.</b> A typedef always resolves (the parser
+        /// built it from a declaration it saw), so an alias is never an unresolved
+        /// name. Only the class behind it is a dependency, and a missing one is
+        /// reported by <see cref="AppendClass"/>.
+        /// </para>
+        /// <para>
+        /// The chain is followed because a typedef may alias another typedef
+        /// (<c>typedef byte_t word_t;</c>). <paramref name="visited"/> bounds it:
+        /// a forward-declared / self-referential typedef would otherwise loop.
+        /// </para>
+        /// </remarks>
+        private static void AppendTypedefTarget(
+            IVerilogSourceFile file,
+            Typedef? typedef,
+            SearchTraversal traversal,
+            SimulationSetup setup,
+            List<Typedef>? visited = null)
+        {
+            visited ??= new List<Typedef>();
+            if (typedef == null || visited.Contains(typedef)) return;
+            visited.Add(typedef);
+
+            IDataType? target = typedef.VariableType;
+            if (target == null) return;
+
+            // The alias names a class (or an interface class): that class is a
+            // real dependency, and its file has to be compiled.
+            //
+            // The CLASS's own name is what gets resolved, not the alias's: the
+            // alias is not registered anywhere (`c_alias_t` is not a
+            // compilation-unit name), while `c` is. Passing the alias here is
+            // what kept reporting `top.sv:c_alias_t`.
+            if (target is Class targetClass)
+            {
+                AppendClass(file, targetClass.Name, traversal, setup, new List<string>());
+                return;
+            }
+            if (target is InterfaceClass targetInterfaceClass)
+            {
+                AppendClass(file, targetInterfaceClass.Name, traversal, setup, new List<string>());
+                return;
+            }
+
+            // The alias names another alias: keep following.
+            if (target is UserDefinedType nested)
+            {
+                AppendTypedefTarget(file, nested.Typedef, traversal, setup, visited);
+            }
+
+            // Anything else is a plain data type (struct / enum / a vector /
+            // an event ...). It is declared in the file being compiled, so there
+            // is no file to add and no name to report.
         }
 
         /// <summary>
