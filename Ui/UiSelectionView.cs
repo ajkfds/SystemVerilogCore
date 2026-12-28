@@ -320,15 +320,10 @@ namespace SystemVerilogCore.Ui
         /// <summary>One row, as a clickable line of items.</summary>
         private UiItem BuildRow(int index, UiSelectionRow source, bool isNavigationList)
         {
-            // <b>A navigation row has NO decision state.</b>
-            //
-            // `StateOf` compares "what is written" with "what will be written",
-            // which is a question only a row that WRITES something can answer. A
-            // Connection Check row is a destination, so it has no current value
-            // and no candidate - `StateOf` therefore answered `Empty`, and the
-            // host painted the whole row at 50% opacity (`.state-empty`). That
-            // dimmed the parser colours the row was given, so a correctly
-            // coloured row looked washed out.
+            // A navigation row has NO decision state: `StateOf` compares "what is
+            // written" with "what will be written", which only a row that WRITES
+            // something can answer, so a Connection Check destination came out
+            // `Empty` - a decision it never made.
             UiState state = isNavigationList
                 ? UiState.None
                 : UiSelectionModel.StateOf(source.CurrentValue, _model.ResultAt(index));
@@ -426,6 +421,11 @@ namespace SystemVerilogCore.Ui
         private UiItem BuildExpression(
             int index, UiSelectionRow source, string? chosen, string result, string best, UiState state)
         {
+            // Only a row that OFFERS something is emphasised: bold marks "there is
+            // a candidate to pick here", so a row with none stays plain instead of
+            // every row shouting at once.
+            UiStyle? emphasis = source.Candidates.Count > 0 ? UiStyle.Emphasis : null;
+
             // A row that can colour its own text wins over the plain string: the
             // colour carries the run boundaries the string cannot, and both hooks
             // describe the same row.
@@ -439,6 +439,7 @@ namespace SystemVerilogCore.Ui
                     {
                         item.Id = "expr:" + index;
                         item.State = state;
+                        item.Style = emphasis;
                         return item;
                     }
                 }
@@ -452,6 +453,7 @@ namespace SystemVerilogCore.Ui
                     Text = RenderRow(source, chosen),
                     Kind = UiTextKind.Monospace,
                     State = state,
+                    Style = emphasis,
                 };
             }
 
@@ -463,6 +465,7 @@ namespace SystemVerilogCore.Ui
                     Text = "." + source.Label + "(" + result + ")" + BuildRowSuffix(source, result, best),
                     Kind = UiTextKind.Monospace,
                     State = state,
+                    Style = emphasis,
                 };
             }
 
@@ -476,6 +479,7 @@ namespace SystemVerilogCore.Ui
                 Horizontal = true,
                 Gap = 0,
                 State = state,
+                Style = emphasis,
             };
 
             UiItem? label = UiItemImport.FromNode(source.RichLabel);

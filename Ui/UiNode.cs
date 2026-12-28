@@ -33,13 +33,26 @@ namespace SystemVerilogCore.Ui
 
         /// <summary>The row / item the keyboard is currently on.</summary>
         Selected,
+
+        /// <summary>Drawn with a stronger weight: this item offers something to pick.</summary>
+        /// <remarks>
+        /// Distinct from <see cref="Primary"/>, which is the form's main ACTION;
+        /// this describes a row's CONTENT. Hosts map it onto bold text, so an item
+        /// with candidates stands out from one that has nothing to choose.
+        /// </remarks>
+        Emphasis,
     }
 
     /// <summary>
-    /// Semantic state of a row, used for the accept / reject indicator and the
-    /// row's own emphasis. The decision of <b>which state a row is in</b> belongs
-    /// to the controller (server side), never to the renderer.
+    /// Semantic state of a row, used for the accept / reject indicator. The
+    /// decision of <b>which state a row is in</b> belongs to the controller
+    /// (server side), never to the renderer.
     /// </summary>
+    /// <remarks>
+    /// A host keys the glyph's KIND off this; it must not use the state to
+    /// restyle the row, because the row contains parser-toned runs that would be
+    /// dimmed or recoloured with it.
+    /// </remarks>
     [JsonConverter(typeof(CamelCaseEnumConverter<UiState>))]
     public enum UiState
     {
