@@ -42,6 +42,33 @@ namespace SystemVerilogCore.Menus
         /// <summary>Readable instance path ("u_mid.u_leaf"); null for files.</summary>
         public string? InstancePath { get; init; }
 
+        /// <summary>
+        /// URI of the file the instance chain's ROOT lives in, or null for a
+        /// plain file node.
+        /// </summary>
+        /// <remarks>
+        /// <b>The chain is relative to this file, not to
+        /// <see cref="File"/>.</b> For an instance node, <see cref="File"/> is the
+        /// INSTANTIATED module's source (a different document), while the chain
+        /// of names was accumulated while walking the tree from the file the
+        /// expansion was requested on. Resolving the chain against
+        /// <see cref="File"/> therefore fails for anything below the first level,
+        /// and the row then answered for the module's DECLARED parameters instead
+        /// of the instance's overrides.
+        /// </remarks>
+        public string? ParentUri { get; init; }
+
+        /// <summary>
+        /// The instance names below <see cref="ParentUri"/>, outermost first;
+        /// empty for a file node.
+        /// </summary>
+        /// <remarks>
+        /// This is the tree's own addressing (the same pair the listing reports
+        /// and <c>rtl/reparse</c> carries), so a row that needs the instance's
+        /// parse can ask for exactly the node the user right-clicked.
+        /// </remarks>
+        public IReadOnlyList<string> InstancePathSegments { get; init; } = Array.Empty<string>();
+
         /// <summary>Workspace-relative path ("src/rtl/top.sv"), used by Copy Path.</summary>
         public string? WorkspaceRelativePath { get; init; }
 

@@ -156,7 +156,7 @@ namespace SystemVerilogCore.Completion
                 // Block keywords expand to a full block (begin ... end etc.) as a
                 // VS Code snippet, mirroring the editor's block snippets.
                 // Without this the LSP host only inserts the bare keyword.
-                string? snippet = BuildBlockSnippet(text, codeDocument, index);
+                string? snippet = BuildBlockSnippet(text);
                 if (snippet != null)
                 {
                     entry = new CompletionEntry
@@ -239,61 +239,56 @@ namespace SystemVerilogCore.Completion
         }
 
         /// <summary>
-        /// Builds a VS Code snippet body for block-opening keywords, or null when
-        /// the keyword has no block expansion. The indentation of the line the
-        /// caret sits on is reused for the closing keyword.
+        /// Builds a snippet body for block-opening keywords, or null when the
+        /// keyword has no block expansion.
         /// </summary>
-        private static string? BuildBlockSnippet(
-            string keyword,
-            IVerilogTextDocument codeDocument,
-            int index)
+        /// <remarks>
+        /// <para>
+        /// <b>The indentation is RELATIVE to the caret's line, never absolute.</b>
+        /// A snippet client (VS Code, and every other LSP host that honours
+        /// <c>InsertTextFormat.Snippet</c>) prepends the indentation of the line
+        /// the snippet is inserted into to <b>every line after the first</b>.
+        /// Emitting the line's own indent here therefore applied it twice, and
+        /// the reported symptom was exactly that: completing <c>begin</c> on an
+        /// indented line put <c>end</c> one level deeper than <c>begin</c>, and
+        /// pressing Tab afterwards indented it again.
+        /// </para>
+        /// <para>
+        /// So the body carries <c>\t</c> for the block's contents and nothing for
+        /// the closing keyword: the client supplies the base indentation, which
+        /// is also what makes the snippet correct at any nesting depth without
+        /// this code having to know the depth.
+        /// </para>
+        /// </remarks>
+        private static string? BuildBlockSnippet(string keyword)
         {
-            string indent = GetLineIndent(codeDocument, index);
-            string inner = indent + "\t";
+            const string inner = "\t";
 
             switch (keyword)
             {
                 case "begin":
-                    return "begin\n" + inner + "$0\n" + indent + "end";
+                    return "begin\n" + inner + "$0\nend";
                 case "fork":
-                    return "fork\n" + inner + "$0\n" + indent + "join";
+                    return "fork\n" + inner + "$0\njoin";
                 case "case":
-                    return "case (${1})\n" + inner + "$0\n" + indent + "endcase";
+                    return "case (${1})\n" + inner + "$0\nendcase";
                 case "casex":
-                    return "casex (${1})\n" + inner + "$0\n" + indent + "endcase";
+                    return "casex (${1})\n" + inner + "$0\nendcase";
                 case "casez":
-                    return "casez (${1})\n" + inner + "$0\n" + indent + "endcase";
+                    return "casez (${1})\n" + inner + "$0\nendcase";
                 case "generate":
-                    return "generate\n" + inner + "$0\n" + indent + "endgenerate";
+                    return "generate\n" + inner + "$0\nendgenerate";
                 case "module":
-                    return "module ${1:name};\n" + inner + "$0\n" + indent + "endmodule";
+                    return "module ${1:name};\n" + inner + "$0\nendmodule";
                 case "interface":
-                    return "interface ${1:name};\n" + inner + "$0\n" + indent + "endinterface";
+                    return "interface ${1:name};\n" + inner + "$0\nendinterface";
                 case "function":
-                    return "function ${1:type} ${2:name};\n" + inner + "$0\n" + indent + "endfunction";
+                    return "function ${1:type} ${2:name};\n" + inner + "$0\nendfunction";
                 case "task":
-                    return "task ${1:name};\n" + inner + "$0\n" + indent + "endtask";
+                    return "task ${1:name};\n" + inner + "$0\nendtask";
                 default:
                     return null;
             }
-        }
-
-        /// <summary>Leading whitespace of the line containing <paramref name="index"/>.</summary>
-        private static string GetLineIndent(IVerilogTextDocument codeDocument, int index)
-        {
-            if (index < 0) return "";
-            if (index > codeDocument.Length) index = codeDocument.Length;
-
-            int line = codeDocument.GetLineAt(index);
-            int lineStart = codeDocument.GetLineStartIndex(line);
-            System.Text.StringBuilder sb = new System.Text.StringBuilder();
-            for (int i = lineStart; i < codeDocument.Length; i++)
-            {
-                char c = codeDocument.GetCharAt(i);
-                if (c != ' ' && c != '\t') break;
-                sb.Append(c);
-            }
-            return sb.ToString();
         }
 
         /// <summary>

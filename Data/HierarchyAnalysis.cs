@@ -102,6 +102,26 @@ namespace SystemVerilogCore.Data
         public bool WasTruncated { get; init; }
 
         /// <summary>
+        /// True when the node the request named did not resolve, so nothing was
+        /// analysed.
+        /// </summary>
+        /// <remarks>
+        /// <b>Not the same as "zero instances".</b> A stale tree (the node was
+        /// renamed or removed since the menu was opened) and a design with no
+        /// instances both report 0, and a host that writes a file list must be
+        /// able to tell them apart. The server does not fall back to a
+        /// whole-design analysis in this case: the request named a node, and
+        /// parsing everything would answer a different question.
+        /// </remarks>
+        public bool SelectionUnresolved { get; init; }
+
+        /// <summary>
+        /// Why nothing was analysed, when <see cref="SelectionUnresolved"/>; null
+        /// otherwise.
+        /// </summary>
+        public string? Message { get; init; }
+
+        /// <summary>
         /// Names that are still unresolved after the pass, as
         /// <c>RelativePath:Name</c>.
         /// </summary>

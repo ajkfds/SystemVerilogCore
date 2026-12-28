@@ -383,7 +383,31 @@ namespace SystemVerilogCore.Data
         /// instantiated one.
         /// </param>
         public static SimulationSetup? Create(IVerilogSourceFile? file, string buildingBlockName)
+            => Create(file, buildingBlockName, out _);
+
+        /// <summary>
+        /// Collects the compile list, and hands back the partial setup when it
+        /// could not be completed.
+        /// </summary>
+        /// <param name="incomplete">
+        /// The partial setup when the answer is known to be short, or null when
+        /// the setup was returned complete. <b>Never a setup to use</b> - it is
+        /// only there so the caller can say WHY there is no answer
+        /// (<see cref="IncompleteReasons"/> / <see cref="Messages"/>), instead of
+        /// reporting a bare "could not be collected".
+        /// </param>
+        /// <remarks>
+        /// <b>A short list must not be shown as the list.</b> The collector walks
+        /// the instance tree, so a node whose parameter-applied parse is missing,
+        /// a depth cap that cut the walk and an index-only parse all produce a
+        /// list that is missing files - and a backend reading it cannot tell. So
+        /// the answer is still "no setup"; what this overload adds is the reason,
+        /// which the row shows instead of silently returning nothing.
+        /// </remarks>
+        public static SimulationSetup? Create(
+            IVerilogSourceFile? file, string buildingBlockName, out SimulationSetup? incomplete)
         {
+            incomplete = null;
             if (file == null || string.IsNullOrEmpty(buildingBlockName)) return null;
 
             ParsedDocument? topParsedDocument = file.VerilogParsedResult as ParsedDocument;
@@ -463,7 +487,11 @@ namespace SystemVerilogCore.Data
 
             ReorderFilesByClassDependencies(setup);
 
-            if (setup.Failed) return null;
+            if (setup.Failed)
+            {
+                incomplete = setup;
+                return null;
+            }
 
             // <b>Do not answer with a list that is known to be short.</b>
             //
@@ -474,7 +502,11 @@ namespace SystemVerilogCore.Data
             // saying a branch is missing - the failure mode this collector exists
             // to avoid. The reasons are in the log (see AddIncomplete) and in
             // Messages, so "why is there no answer" is answerable.
-            if (setup.Incomplete) return null;
+            if (setup.Incomplete)
+            {
+                incomplete = setup;
+                return null;
+            }
 
             foreach (string module in CollectUnfoundModules(setup, new List<SimulationSetup>()))
             {

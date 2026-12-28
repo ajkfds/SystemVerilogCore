@@ -13,7 +13,7 @@
          settings), so the YAML reader lives here with the parser. YamlDotNet
          is plain managed code with no UI dependency, so it does not violate
          the rule below. -->
-    <PackageReference Include="YamlDotNet" Version="18.1.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <!-- No UI package references on purpose: this assembly is the UI-free
