@@ -759,15 +759,27 @@ namespace SystemVerilogCore.Verilog.Items
 
         public string? CreateString(string indent)
         {
+            return CreateString(indent, "\t", "\n");
+        }
+
+        /// <summary>
+        /// Builds the program instantiation with the caller's indent unit and
+        /// line ending (see <c>ModuleInstantiation.CreateString</c>).
+        /// </summary>
+        public string? CreateString(string indent, string indentUnit, string newLine)
+        {
             Program? instancedProgram = GetInstancedBuildingBlock() as Program;
             if (instancedProgram == null) return null;
+
+            if (string.IsNullOrEmpty(indentUnit)) indentUnit = "\t";
+            if (string.IsNullOrEmpty(newLine)) newLine = "\n";
 
             StringBuilder sb = new StringBuilder();
             bool first;
 
-            // Contents of the parentheses sit one tab deeper than the statement
+            // Contents of the parentheses sit one level deeper than the statement
             // (see ModuleInstantiation.CreateString for why).
-            string memberIndent = indent + "\t";
+            string memberIndent = indent + indentUnit;
 
             sb.Append(SourceName);
             sb.Append(" ");
@@ -827,7 +839,10 @@ namespace SystemVerilogCore.Verilog.Items
             }
             sb.Append("\n").Append(indent).Append(");");
 
-            return sb.ToString();
+            // The caller's ending is applied once, at the end (see
+            // ModuleInstantiation.CreateString), so no branch emits its own.
+            string text = sb.ToString();
+            return newLine == "\n" ? text : text.Replace("\n", newLine);
         }
     }
 }

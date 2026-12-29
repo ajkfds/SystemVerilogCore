@@ -462,8 +462,20 @@ namespace SystemVerilogCore.Verilog.Items
 
         public string? CreateString(string indent)
         {
+            return CreateString(indent, "\t", "\n");
+        }
+
+        /// <summary>
+        /// Builds the UDP instantiation with the caller's indent unit and line
+        /// ending (see <c>ModuleInstantiation.CreateString</c>). UDP text is a
+        /// single line, so only the line ending is observable.
+        /// </summary>
+        public string? CreateString(string indent, string indentUnit, string newLine)
+        {
             Primitive? instancedUdp = GetInstancedBuildingBlock() as Primitive;
             if (instancedUdp == null) return null;
+
+            if (string.IsNullOrEmpty(newLine)) newLine = "\n";
 
             StringBuilder sb = new StringBuilder();
             sb.Append(SourceName);
@@ -512,7 +524,8 @@ namespace SystemVerilogCore.Verilog.Items
                 sb.Append(" ");
             }
             sb.Append(");");
-            return sb.ToString();
+            string text = sb.ToString();
+            return newLine == "\n" ? text : text.Replace("\n", newLine);
         }
 
         // UDP instantiation has no parameter id concept (UDPs do not accept parameter overrides).

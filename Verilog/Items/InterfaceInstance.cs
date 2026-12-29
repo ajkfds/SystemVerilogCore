@@ -683,27 +683,45 @@ namespace SystemVerilogCore.Verilog.Items
         }
         public string CreateString(string indent)
         {
+            return CreateString(indent, "\t", "\n");
+        }
+
+        /// <summary>
+        /// Builds the interface instance with the caller's indent unit and line
+        /// ending.
+        /// </summary>
+        /// <remarks>
+        /// This method used to write <c>"\r\n"</c> on every line. The hosts apply
+        /// the returned text verbatim, so formatting an interface instance in an
+        /// LF document mixed endings into the user's file - the same defect that
+        /// was fixed on <c>ModuleInstantiation</c> and missed here.
+        /// </remarks>
+        public string CreateString(string indent, string indentUnit, string newLine)
+        {
             Interface? instancedModule = ProjectProperty.DefinitionNameSpace.Get(SourceName) as Interface;
             if (instancedModule == null) return "";
+
+            if (string.IsNullOrEmpty(indentUnit)) indentUnit = "\t";
+            if (string.IsNullOrEmpty(newLine)) newLine = "\n";
 
             StringBuilder sb = new StringBuilder();
             bool first;
 
-            // Contents of the parentheses sit one tab deeper than the statement
+            // Contents of the parentheses sit one level deeper than the statement
             // (see ModuleInstantiation.CreateString for why).
-            string memberIndent = indent + "\t";
+            string memberIndent = indent + indentUnit;
 
             sb.Append(SourceName);
             sb.Append(" ");
 
             if (instancedModule.PortParameterNameList.Count != 0)
             {
-                sb.Append("#(\r\n");
+                sb.Append("#(\n");
 
                 first = true;
                 foreach (var paramName in instancedModule.PortParameterNameList)
                 {
-                    if (!first) sb.Append(",\r\n");
+                    if (!first) sb.Append(",\n");
                     sb.Append(memberIndent);
                     sb.Append(".");
                     sb.Append(paramName);
@@ -726,17 +744,17 @@ namespace SystemVerilogCore.Verilog.Items
                     sb.Append(" )");
                     first = false;
                 }
-                sb.Append("\r\n").Append(indent).Append(") ");
+                sb.Append("\n").Append(indent).Append(") ");
             }
 
             sb.Append(Name);
-            sb.Append(" (\r\n");
+            sb.Append(" (\n");
 
             first = true;
             string? portGroupName = null;
             foreach (var port in instancedModule.Ports.Values)
             {
-                if (!first) sb.Append(",\r\n");
+                if (!first) sb.Append(",\n");
 
                 if (port.PortGroupName != portGroupName)
                 {
@@ -746,7 +764,7 @@ namespace SystemVerilogCore.Verilog.Items
                     // connection list, not a single member row.
                     sb.Append(indent).Append("// ");
                     sb.Append(portGroupName);
-                    sb.Append("\r\n");
+                    sb.Append("\n");
                 }
                 sb.Append(memberIndent);
                 sb.Append(".");
@@ -760,10 +778,12 @@ namespace SystemVerilogCore.Verilog.Items
                 sb.Append(" )");
                 first = false;
             }
-            sb.Append("\r\n").Append(indent).Append(");");
+            sb.Append(newLine).Append(indent).Append(");");
 
-
-            return sb.ToString();
+            // The caller's ending is applied once, at the end, so no branch can
+            // emit its own (see ModuleInstantiation.CreateString).
+            string text = sb.ToString();
+            return newLine == "\n" ? text : text.Replace("\n", newLine);
         }
 
         public override DataObject Clone()

@@ -1514,20 +1514,42 @@ namespace SystemVerilogCore.Verilog.Items
         }
         public string? CreateString(string indent)
         {
+            return CreateString(indent, "\t", "\n");
+        }
+
+        /// <summary>
+        /// Builds the instantiation text with the caller's indent unit and line
+        /// ending.
+        /// </summary>
+        /// <param name="indent">The statement's own indentation (the line it starts on).</param>
+        /// <param name="indentUnit">
+        /// One level of indentation, appended to <paramref name="indent"/> for the
+        /// contents of the parentheses. Passed in rather than hard-coded so a
+        /// client that indents with spaces gets spaces.
+        /// </param>
+        /// <param name="newLine">
+        /// The line ending between the generated lines. Passed in so an edit never
+        /// mixes endings into the user's document.
+        /// </param>
+        public string? CreateString(string indent, string indentUnit, string newLine)
+        {
             Module? instancedModule = GetInstancedBuildingBlock() as Module;
             if (instancedModule == null) return null;
+
+            if (string.IsNullOrEmpty(indentUnit)) indentUnit = "\t";
+            if (string.IsNullOrEmpty(newLine)) newLine = "\n";
 
             StringBuilder sb = new StringBuilder();
             bool first;
 
-            // The contents of the parentheses sit ONE tab deeper than the
+            // The contents of the parentheses sit ONE indent level deeper than the
             // statement: the statement is written at the caret's own indent, so
             // a list member at the same indent reads as a sibling statement.
             // SnippetBuilder.BuildInstantiationTemplate already writes
-            // "indent + tab" for the same lists - the two disagreed, so
+            // "indent + unit" for the same lists - the two disagreed, so
             // autoFormat flattened an instantiation that Insert Module Instance
             // had indented correctly.
-            string memberIndent = indent + "\t";
+            string memberIndent = indent + indentUnit;
 
             sb.Append(SourceName);
             if (ModuleNameComment != null && ModuleNameComment != "")
@@ -1552,7 +1574,7 @@ namespace SystemVerilogCore.Verilog.Items
                 first = true;
                 foreach (var paramName in instancedModule.PortParameterNameList)
                 {
-                    if (!first) sb.Append(",\n");
+                    if (!first) sb.Append(",").Append(newLine);
                     sb.Append(memberIndent);
                     sb.Append(".");
                     sb.Append(paramName);
@@ -1579,20 +1601,20 @@ namespace SystemVerilogCore.Verilog.Items
                 // the members': it belongs to the statement line, and putting it
                 // at column 0 was what made a reformatted instantiation look
                 // like it had fallen out of its enclosing module.
-                sb.Append("\n").Append(indent).Append(") ");
+                sb.Append(newLine).Append(indent).Append(") ");
             }
 
             sb.Append(Name);
-            // Every other line break in this method is "\n". Mixing in a "\r\n"
-            // here produced a text edit with mixed line endings, which the hosts
-            // apply verbatim into the user's document.
-            sb.Append(" (\n");
+            // Every line break comes from newLine. Mixing a literal "\r\n" in
+            // produced a text edit with mixed line endings, which the hosts apply
+            // verbatim into the user's document.
+            sb.Append(" (").Append(newLine);
 
             first = true;
             string? portGroupName = null;
             foreach (var port in instancedModule.Ports.Values)
             {
-                if (!first) sb.Append(",\n");
+                if (!first) sb.Append(",").Append(newLine);
 
                 if (port.PortGroupName != portGroupName)
                 {
@@ -1606,7 +1628,7 @@ namespace SystemVerilogCore.Verilog.Items
                     // produced.
                     sb.Append(indent).Append("// ");
                     sb.Append(portGroupName);
-                    sb.Append("\n");
+                    sb.Append(newLine);
                 }
                 sb.Append(memberIndent);
                 sb.Append(".");
@@ -1620,11 +1642,17 @@ namespace SystemVerilogCore.Verilog.Items
                 sb.Append(" )");
                 first = false;
             }
-            // Closing parenthesis + semicolon back at the statement's indent.
+            // Closing parenthesis + semicolon back at the statement's indent,
+            // with the caller's line ending.
+            // (AppendEndOfStatement keeps the escape out of this method.)
             sb.Append("\n").Append(indent).Append(");");
 
 
-            return sb.ToString();
+            // Every line break above is written as an escaped newline. The
+            // caller's ending is applied once, here, so no branch can emit a
+            // different one and a CRLF document never receives LF lines.
+            string text = sb.ToString();
+            return newLine == "\n" ? text : text.Replace("\n", newLine);
         }
         private void appendPortString(StringBuilder sb)
         {

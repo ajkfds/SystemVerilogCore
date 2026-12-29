@@ -54,44 +54,32 @@ namespace SystemVerilogCore.Completion
         /// </summary>
         public static IReadOnlyList<TextEditEntry> GetFormattingEdits(ParsedDocument? parsedDocument)
         {
+            return GetFormattingEdits(parsedDocument, new SystemVerilogCore.Formatting.FormatOptions());
+        }
+
+        /// <summary>
+        /// The same edits, formatted with the caller's indent unit and line ending.
+        /// </summary>
+        /// <remarks>
+        /// Delegates to <see cref="SystemVerilogCore.Formatting.SourceFormatter"/>:
+        /// the visiting rules live there now, so this type is the shape a
+        /// <see cref="TextEditEntry"/> needs and nothing more. Keeping a second
+        /// copy of the loop here is what let the two drift apart before.
+        /// </remarks>
+        public static IReadOnlyList<TextEditEntry> GetFormattingEdits(
+            ParsedDocument? parsedDocument,
+            SystemVerilogCore.Formatting.FormatOptions options)
+        {
             List<TextEditEntry> edits = new List<TextEditEntry>();
-            if (parsedDocument?.Root == null) return edits;
-
-            IVerilogTextDocument? codeDocument = parsedDocument.VerilogDocument;
-            if (codeDocument == null) return edits;
-
-            foreach (Verilog.BuildingBlocks.BuildingBlock block
-                     in parsedDocument.Root.BuildingBlocks.Values)
+            foreach (SystemVerilogCore.Formatting.FormatEdit edit
+                     in SystemVerilogCore.Formatting.SourceFormatter.FormatDocument(parsedDocument, options))
             {
-                foreach (Verilog.Items.IBuildingBlockInstantiation inst
-                         in block.GetBuildingBlockInstantiations())
+                edits.Add(new TextEditEntry
                 {
-                    if (inst is not Verilog.Items.ModuleInstantiation moduleInstantiation) continue;
-                    if (moduleInstantiation.BeginIndexReference == null) continue;
-                    if (moduleInstantiation.LastIndexReference == null) continue;
-
-                    int start = SnippetBuilder.LastIndex(moduleInstantiation.BeginIndexReference);
-                    int end = SnippetBuilder.LastIndex(moduleInstantiation.LastIndexReference);
-                    if (start < 0 || end < start || end >= codeDocument.Length) continue;
-
-                    string indent = SnippetBuilder.GetIndent(parsedDocument, start);
-                    string? formatted = moduleInstantiation.CreateString(indent);
-                    if (string.IsNullOrEmpty(formatted)) continue;
-
-                    // CreateString returns the statement without the trailing
-                    // semicolon; the source range already covers it, so append
-                    // it when the original text ended with one.
-                    string original = codeDocument.CreateString(start, end - start + 1);
-                    if (original.TrimEnd().EndsWith(";", StringComparison.Ordinal)
-                        && !formatted.TrimEnd().EndsWith(";", StringComparison.Ordinal))
-                    {
-                        formatted = formatted.TrimEnd() + ";";
-                    }
-
-                    if (string.Equals(original, formatted, StringComparison.Ordinal)) continue;
-
-                    edits.Add(new TextEditEntry { Start = start, End = end + 1, NewText = formatted });
-                }
+                    Start = edit.Start,
+                    End = edit.End,
+                    NewText = edit.NewText,
+                });
             }
             return edits;
         }
