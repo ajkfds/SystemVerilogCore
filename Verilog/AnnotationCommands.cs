@@ -24,7 +24,7 @@ namespace SystemVerilogCore.Verilog
         public string SameSync = "@samesync";
         public string Clock = "@clock";
         public string Reset = "@reset";
-        public string PortGroup = "@portgroup";
+        public string PortGroup = "@section";
         public string Discard = "@discard";
         public string Unused = "@unused";
         public string RefInstance = "@ref_instance";

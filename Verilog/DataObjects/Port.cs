@@ -239,6 +239,7 @@ namespace SystemVerilogCore.Verilog.DataObjects
             string? portGroup = null;
             Port? definedPort;
 
+
             PortAnnotation.ParsePreComment(word, nameSpace, null, ref portGroup);
             if (ParsePortDeclaration(word, nameSpace, true, ref prevDataType, ref prevNetType, ref prevDirection, out definedPort))
             {

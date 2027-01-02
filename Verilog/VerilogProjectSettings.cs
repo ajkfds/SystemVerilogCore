@@ -106,7 +106,7 @@ namespace SystemVerilogCore.Verilog
         /// Separator between an annotation key and its value
         /// (<c>@sync:CLK_I</c> -&gt; <c>":"</c>).
         /// </summary>
-        public string AnnotationKeyValueDelimiter { get; set; } = ":";
+        public string AnnotationKeyValueDelimiter { get; set; } = "";
 
         /// <summary>
         /// Separator between annotation entries (<c>@sync:a,b</c> -&gt; <c>","</c>).
